@@ -21,4 +21,4 @@ Kubernetes 초보자가 자신의 클러스터 구조와 대표적인 보안 설
 
 실행 방법은 [로컬 실행 안내](docs/local-run.md), 향후 작업 순서와 검증 조건은 [서비스 전환 계획](docs/service-roadmap.md)을 확인합니다.
 
-PostgreSQL 개발 환경과 마이그레이션 실행은 [DB 실행 안내](docs/database-local.md)를 확인합니다. 현재 DB는 연결 상태 확인만 지원하며 사용자 데이터 저장 및 로그인 기능은 아직 구현되지 않았습니다.
+PostgreSQL 개발 환경과 마이그레이션 실행은 [DB 실행 안내](docs/database-local.md)를 확인합니다. 사용자와 Workspace를 위한 내부 저장 로직이 추가되었으나, 로그인 및 외부 API와는 아직 연결되지 않았습니다.
