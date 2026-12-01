@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
+	"github.com/hamzgi/KubeCompass/services/api/internal/auth"
 	"github.com/hamzgi/KubeCompass/services/api/internal/cluster"
 	"github.com/hamzgi/KubeCompass/services/api/internal/database"
 )
@@ -16,6 +17,8 @@ import (
 func main() {
 	client, clientErr := cluster.NewClient()
 	var databaseCheck func(context.Context) error
+	var authServer *auth.Server
+	clientID, clientSecret, publicURL := os.Getenv("GITHUB_CLIENT_ID"), os.Getenv("GITHUB_CLIENT_SECRET"), os.Getenv("PUBLIC_BASE_URL")
 	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
 		db, err := database.Open(dsn)
 		if err != nil {
@@ -23,8 +26,16 @@ func main() {
 		}
 		defer db.Close()
 		databaseCheck = db.PingContext
+		if clientID != "" || clientSecret != "" || publicURL != "" {
+			authServer, err = auth.New(db, clientID, clientSecret, publicURL)
+			if err != nil {
+				log.Fatal(err)
+			}
+		}
+	} else if clientID != "" || clientSecret != "" || publicURL != "" {
+		log.Fatal("DATABASE_URL is required when GitHub login is configured")
 	}
-	router := newRouter(client, clientErr, databaseCheck)
+	router := newRouter(client, clientErr, databaseCheck, authServer)
 
 	listenAddress := os.Getenv("API_LISTEN_ADDRESS")
 	if listenAddress == "" {
@@ -35,12 +46,13 @@ func main() {
 	}
 }
 
-func newRouter(client *cluster.Client, clientErr error, databaseCheck func(context.Context) error) *gin.Engine {
+func newRouter(client *cluster.Client, clientErr error, databaseCheck func(context.Context) error, authServer *auth.Server) *gin.Engine {
 	router := gin.New()
 	if err := router.SetTrustedProxies(nil); err != nil {
 		panic(err)
 	}
-	router.Use(gin.Logger(), gin.Recovery())
+	// OAuth callback query parameters contain a short-lived authorization code.
+	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipPaths: []string{"/api/auth/github/callback"}}), gin.Recovery())
 	router.Use(cors.New(cors.Config{
 		AllowOrigins: []string{
 			"http://localhost:3000",
@@ -53,6 +65,26 @@ func newRouter(client *cluster.Client, clientErr error, databaseCheck func(conte
 		AllowCredentials: false,
 		MaxAge:           12 * time.Hour,
 	}))
+	if authServer == nil {
+		router.GET("/api/auth/session", gin.WrapF(auth.Disabled))
+	} else {
+		router.GET("/api/auth/github", gin.WrapF(authServer.Login))
+		router.GET("/api/auth/github/callback", gin.WrapF(authServer.Callback))
+		router.GET("/api/auth/session", gin.WrapF(authServer.Session))
+		router.POST("/api/auth/logout", gin.WrapF(authServer.Logout))
+		router.GET("/api/v1/workspaces", gin.WrapF(authServer.Workspaces))
+		clusters := func(c *gin.Context) { authServer.Clusters(c.Writer, c.Request, c.Param("workspaceID")) }
+		router.GET("/api/v1/workspaces/:workspaceID/clusters", clusters)
+		router.POST("/api/v1/workspaces/:workspaceID/clusters", clusters)
+		router.POST("/api/v1/workspaces/:workspaceID/clusters/:clusterID/registration-token", func(c *gin.Context) {
+			authServer.IssueAgentToken(c.Writer, c.Request, c.Param("workspaceID"), c.Param("clusterID"))
+		})
+		router.POST("/api/v1/workspaces/:workspaceID/clusters/:clusterID/revoke-agent", func(c *gin.Context) {
+			authServer.RevokeAgent(c.Writer, c.Request, c.Param("workspaceID"), c.Param("clusterID"))
+		})
+		router.POST("/api/v1/agent/enroll", gin.WrapF(authServer.EnrollAgent))
+		router.POST("/api/v1/agent/heartbeat", gin.WrapF(authServer.AgentHeartbeat))
+	}
 
 	router.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})

@@ -15,6 +15,8 @@ import "@xyflow/react/dist/style.css";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import AuthControls from "./auth-controls";
+import ClusterRegistration from "./cluster-registration";
 
 type ClusterSummary = {
   namespaces: number;
@@ -949,6 +951,7 @@ export default function Home() {
             <span>⌕</span>
             <span>리소스 탐색</span>
           </div>
+          <AuthControls />
           <button
             className="kube-reload-button rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-500 hover:text-blue-700 disabled:cursor-wait disabled:opacity-60"
             disabled={loadState === "loading"}
@@ -1079,6 +1082,7 @@ export default function Home() {
           )}
         </section>
 
+            <ClusterRegistration />
             {loadState !== "error" && (
               <SecurityStatusGauge
                 posture={homeSecurityPosture}
