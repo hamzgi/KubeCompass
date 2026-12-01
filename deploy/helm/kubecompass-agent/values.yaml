@@ -1,0 +1,27 @@
+image:
+  repository: kubecompass-agent
+  tag: dev
+  pullPolicy: IfNotPresent
+
+server:
+  # Replace with an HTTPS origin reachable from inside the cluster.
+  url: https://kubecompass.invalid
+  # Optional ConfigMap containing the trusted CA bundle under the ca.crt key.
+  caConfigMap: ""
+
+registration:
+  # Existing Secret with a `token` key. Optional after successful registration.
+  existingSecret: ""
+
+persistence:
+  existingClaim: ""
+  size: 64Mi
+  storageClassName: ""
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 256Mi

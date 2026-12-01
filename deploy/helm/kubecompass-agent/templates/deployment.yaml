@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kubecompass-agent.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "kubecompass-agent.fullname" . }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "kubecompass-agent.fullname" . }}
+    spec:
+      serviceAccountName: {{ include "kubecompass-agent.fullname" . }}
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agent
+          image: {{ printf "%s:%s" .Values.image.repository .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: AGENT_API_URL
+              value: {{ .Values.server.url | quote }}
+            - name: AGENT_CLUSTER_MODE
+              value: in-cluster
+            - name: AGENT_CREDENTIAL_FILE
+              value: /var/lib/kubecompass/credential.json
+            {{- if .Values.server.caConfigMap }}
+            - name: AGENT_CA_FILE
+              value: /var/run/kubecompass-ca/ca.crt
+            {{- end }}
+            {{- if .Values.registration.existingSecret }}
+            - name: AGENT_REGISTRATION_TOKEN_FILE
+              value: /var/run/kubecompass-registration/token
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/kubecompass
+            {{- if .Values.server.caConfigMap }}
+            - name: server-ca
+              mountPath: /var/run/kubecompass-ca
+              readOnly: true
+            {{- end }}
+            {{- if .Values.registration.existingSecret }}
+            - name: registration
+              mountPath: /var/run/kubecompass-registration
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: state
+          persistentVolumeClaim:
+            claimName: {{ default (include "kubecompass-agent.fullname" .) .Values.persistence.existingClaim }}
+        {{- if .Values.server.caConfigMap }}
+        - name: server-ca
+          configMap:
+            name: {{ .Values.server.caConfigMap | quote }}
+        {{- end }}
+        {{- if .Values.registration.existingSecret }}
+        - name: registration
+          secret:
+            secretName: {{ .Values.registration.existingSecret | quote }}
+            optional: true
+            defaultMode: 0440
+        {{- end }}

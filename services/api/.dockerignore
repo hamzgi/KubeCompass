@@ -1,0 +1,12 @@
+**
+!go.mod
+!go.sum
+!cmd/
+!cmd/agent/
+!cmd/agent/**
+!internal/
+!internal/agent/
+!internal/agent/**
+!internal/cluster/
+!internal/cluster/**
+**/*_test.go
