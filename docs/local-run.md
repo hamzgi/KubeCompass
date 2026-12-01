@@ -1,6 +1,6 @@
 # KubeCompass 로컬 실행 및 브라우저 접속
 
-KubeCompass는 Kubernetes 클러스터(Minikube), Go API, Next.js 웹 서버가 모두 실행되어야 실제 리소스 정보를 화면에 표시합니다. 아래 순서는 Windows의 Git Bash 기준입니다.
+KubeCompass는 Minikube, Agent, PostgreSQL, Go API와 Next.js 웹 서버가 실행되고 GitHub로 로그인한 상태에서 Agent 수집 결과를 표시합니다. 아래 순서는 Windows의 Git Bash 기준입니다.
 
 ## 실행 전 준비
 
@@ -36,7 +36,7 @@ minikube status
 
 ## 2. Go API 실행
 
-두 번째 터미널에서 API를 실행합니다.
+먼저 [PostgreSQL 설정](database-local.md)과 [GitHub 로그인 설정](github-login-local.md)에 따라 DB, 마이그레이션, API 환경 변수를 준비합니다. 두 번째 터미널에서 API를 실행합니다.
 
 ```bash
 cd ~/Desktop/멋사/KubeCompass/services/api
@@ -54,10 +54,9 @@ API가 정상인지 별도 터미널에서 확인할 수 있습니다.
 ```bash
 curl http://127.0.0.1:8080/healthz
 curl http://127.0.0.1:8080/readyz
-curl http://127.0.0.1:8080/api/v1/summary
 ```
 
-`/healthz`는 API 프로세스가 응답하는지 확인하고, `/readyz`는 Kubernetes에 접속해 Namespace를 조회할 수 있는지 확인합니다. API는 인증이 없으므로 신뢰할 수 없는 네트워크에 공개하지 않습니다.
+`/healthz`는 API 프로세스가 응답하는지, `/readyz`는 DB 연결과 인증 설정이 준비됐는지 확인합니다. Agent가 별도로 Kubernetes에 접근합니다. 개발 환경은 신뢰할 수 없는 네트워크에 공개하지 않습니다.
 
 ## 3. 웹 대시보드 실행
 
@@ -86,7 +85,9 @@ Local: http://localhost:3000
 http://localhost:3000
 ```
 
-홈 화면에 Namespace, Pod, Service 수치가 표시되면 정상적으로 연결된 것입니다. 상단 메뉴에서 클러스터 맵과 보안 설정 확인 화면으로 이동할 수 있습니다.
+GitHub 로그인 후 홈에서 클러스터를 등록하고 [Agent 등록 안내](agent-enrollment.md)에 따라 Agent를 실행합니다. **대시보드 선택**을 누르면 해당 클러스터의 Namespace, Pod, Service 수치가 나타나며, 메뉴를 이동해도 같은 클러스터가 선택됩니다.
+
+기존 로컬 직접 조회 API가 필요한 개발자는 API를 시작하는 터미널에서 `export ENABLE_LOCAL_CLUSTER_API=true`를 설정할 수 있습니다. 이는 인증 없는 API이므로 루프백 주소에서만 실행되며, 리버스 프록시 등으로 외부에 노출해서는 안 됩니다. 대시보드는 이 API 대신 선택한 Agent 결과를 사용합니다.
 
 ## 자주 발생하는 문제
 
@@ -124,7 +125,7 @@ taskkill /PID PID /F
 아래 순서로 확인합니다.
 
 1. `minikube status`에서 Kubernetes 구성 요소가 모두 `Running`인지 확인합니다.
-2. `curl http://127.0.0.1:8080/api/v1/summary`가 JSON을 반환하는지 확인합니다.
+2. `curl http://127.0.0.1:8080/healthz`와 `/readyz`를 확인하고, Agent 터미널의 연결 또는 권한 오류를 확인합니다.
 3. API와 웹 서버 터미널을 모두 종료한 뒤, 이 문서의 1~4단계를 순서대로 다시 실행합니다.
 4. 브라우저에서 `Ctrl + Shift + R`로 강력 새로고침합니다.
 

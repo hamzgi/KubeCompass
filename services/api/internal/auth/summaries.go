@@ -82,7 +82,7 @@ func (s *Server) ClusterSummary(w http.ResponseWriter, r *http.Request, workspac
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	summary, err := database.ReadAgentSummary(ctx, s.db, u.ID, wid, cid)
+	name, registered, summary, err := database.ReadAgentSummary(ctx, s.db, u.ID, wid, cid)
 	if errors.Is(err, database.ErrNotFound) {
 		http.Error(w, "cluster not found", 404)
 		return
@@ -92,5 +92,5 @@ func (s *Server) ClusterSummary(w http.ResponseWriter, r *http.Request, workspac
 		return
 	}
 	stale := summary != nil && time.Since(summary.ReceivedAt) > 2*time.Minute
-	writeJSON(w, http.StatusOK, map[string]any{"summary": summary, "stale": stale})
+	writeJSON(w, http.StatusOK, map[string]any{"clusterName": name, "agentRegistered": registered, "summary": summary, "stale": stale})
 }

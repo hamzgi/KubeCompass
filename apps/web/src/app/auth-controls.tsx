@@ -61,7 +61,6 @@ export default function AuthControls() {
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
       <span>{session.user?.displayName} · {workspaceLoaded ? (workspaces.length ? workspaces.map((workspace) => workspace.name).join(", ") : "Workspace 없음") : "Workspace 확인 중"}</span>
-      <span className="text-slate-500" title="현재 대시보드는 로그인 계정과 별개로 로컬 kubeconfig의 클러스터를 표시합니다.">로컬 클러스터</span>
       {error && <span role="alert" className="text-red-700">{error}</span>}
       <button className="rounded-md border border-slate-300 px-3 py-1.5 font-semibold hover:text-blue-700 disabled:opacity-60" disabled={busy} onClick={logout}>로그아웃</button>
     </div>

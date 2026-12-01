@@ -58,18 +58,20 @@ func StoreAgentSummary(ctx context.Context, db *sql.DB, hash []byte, summary clu
 }
 
 // ReadAgentSummary returns nil when the authorized cluster has no snapshot.
-func ReadAgentSummary(ctx context.Context, db *sql.DB, userID, workspaceID, clusterID uuid.UUID) (*AgentSummary, error) {
+func ReadAgentSummary(ctx context.Context, db *sql.DB, userID, workspaceID, clusterID uuid.UUID) (string, bool, *AgentSummary, error) {
 	var ns, pods, services sql.NullInt64
 	var observed, received sql.NullTime
-	err := db.QueryRowContext(ctx, `SELECT s.namespaces,s.pods,s.services,s.observed_at,s.received_at FROM clusters c JOIN memberships m ON m.workspace_id=c.workspace_id LEFT JOIN agent_cluster_summaries s ON s.cluster_id=c.id WHERE c.id=$1 AND c.workspace_id=$2 AND m.user_id=$3`, clusterID, workspaceID, userID).Scan(&ns, &pods, &services, &observed, &received)
+	var name string
+	var registered bool
+	err := db.QueryRowContext(ctx, `SELECT c.name,(a.cluster_id IS NOT NULL),s.namespaces,s.pods,s.services,s.observed_at,s.received_at FROM clusters c JOIN memberships m ON m.workspace_id=c.workspace_id LEFT JOIN agents a ON a.cluster_id=c.id LEFT JOIN agent_cluster_summaries s ON s.cluster_id=c.id WHERE c.id=$1 AND c.workspace_id=$2 AND m.user_id=$3`, clusterID, workspaceID, userID).Scan(&name, &registered, &ns, &pods, &services, &observed, &received)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
+		return "", false, nil, ErrNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read summary: %w", err)
+		return "", false, nil, fmt.Errorf("read summary: %w", err)
 	}
 	if !received.Valid {
-		return nil, nil
+		return name, registered, nil, nil
 	}
-	return &AgentSummary{Summary: cluster.Summary{Namespaces: int(ns.Int64), Pods: int(pods.Int64), Services: int(services.Int64), ObservedAt: observed.Time}, ReceivedAt: received.Time}, nil
+	return name, registered, &AgentSummary{Summary: cluster.Summary{Namespaces: int(ns.Int64), Pods: int(pods.Int64), Services: int(services.Int64), ObservedAt: observed.Time}, ReceivedAt: received.Time}, nil
 }

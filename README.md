@@ -17,12 +17,12 @@ Kubernetes 초보자가 자신의 클러스터 구조와 대표적인 보안 설
 
 ## 현재 상태
 
-로컬 kubeconfig를 직접 읽는 대시보드와, 등록된 Agent의 현황·클러스터 맵·보안 점검 결과를 Workspace별로 조회하는 기능이 구현되어 있습니다. GitHub 로그인, Agent 및 Helm Chart는 개발·검증 단계입니다. 기존 로컬 클러스터 조회 API는 인증이 없으므로 인터넷에 공개하지 않습니다.
+선택한 클러스터의 Agent 현황·클러스터 맵·보안 점검 결과를 Workspace별로 조회합니다. GitHub 로그인, Agent 및 Helm Chart는 개발·검증 단계입니다. 인증 없는 로컬 클러스터 조회 API는 기본적으로 꺼져 있습니다.
 
 실행 방법은 [로컬 실행 안내](docs/local-run.md), 향후 작업 순서와 검증 조건은 [서비스 전환 계획](docs/service-roadmap.md)을 확인합니다.
 
 PostgreSQL 개발 환경과 마이그레이션 실행은 [DB 실행 안내](docs/database-local.md)를 확인합니다. GitHub 로그인은 설정 시 사용자와 Workspace 저장 로직을 사용합니다.
 
-GitHub 로그인 실험 설정은 [로컬 로그인 안내](docs/github-login-local.md)를 확인합니다. 로그인은 로컬 클러스터 API에 대한 접근 제어를 제공하지 않으므로 인터넷에 공개하지 않습니다.
+GitHub 로그인 실험 설정은 [로컬 로그인 안내](docs/github-login-local.md)를 확인합니다. 로컬 직접 조회 API를 명시적으로 켜는 경우 인증이 없으므로 인터넷에 공개하지 않습니다. 이 프로젝트는 아직 외부 서비스 운영 검증 전입니다.
 
 로그인한 사용자는 [클러스터를 등록](docs/cluster-registration.md)하고 [Agent 수집과 로컬 Helm Chart](docs/agent-collection.md)를 시험할 수 있습니다. AWS 배포와 외부 환경에서의 전체 연동 검증은 아직 남아 있습니다.

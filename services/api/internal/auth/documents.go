@@ -122,7 +122,7 @@ func (s *Server) ClusterDocument(w http.ResponseWriter, r *http.Request, workspa
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	name, payload, received, err := database.ReadAgentDocument(ctx, s.db, u.ID, wid, cid, kind)
+	name, registered, payload, received, err := database.ReadAgentDocument(ctx, s.db, u.ID, wid, cid, kind)
 	if errors.Is(err, database.ErrNotFound) {
 		http.Error(w, "cluster not found", 404)
 		return
@@ -132,5 +132,5 @@ func (s *Server) ClusterDocument(w http.ResponseWriter, r *http.Request, workspa
 		return
 	}
 	stale := received != nil && time.Since(*received) > 2*time.Minute
-	writeJSON(w, 200, map[string]any{"clusterName": name, "document": payload, "receivedAt": received, "stale": stale})
+	writeJSON(w, 200, map[string]any{"clusterName": name, "agentRegistered": registered, "document": payload, "receivedAt": received, "stale": stale})
 }

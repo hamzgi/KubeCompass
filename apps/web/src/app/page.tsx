@@ -12,7 +12,6 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import AuthControls from "./auth-controls";
@@ -87,9 +86,10 @@ type SecurityPosture = {
   triggeredRuleCount: number;
 };
 
-type LoadState = "loading" | "ready" | "error" | "empty";
+type LoadState = "loading" | "ready" | "error" | "empty" | "unselected";
 type AgentTarget = { workspace: string; cluster: string };
-type AgentDocument<T> = { clusterName: string; document: T | null; receivedAt: string | null; stale: boolean };
+type AgentDocument<T> = { clusterName: string; agentRegistered: boolean; document: T | null; receivedAt: string | null; stale: boolean };
+type AgentSummaryResponse = { clusterName: string; agentRegistered: boolean; summary: (ClusterSummary & { receivedAt: string }) | null; stale: boolean };
 type IssueFilter = "all" | SecurityIssue["severity"];
 type DashboardView = "home" | "cluster-map" | "security";
 
@@ -255,9 +255,11 @@ function calculateSecurityPosture(issues: SecurityIssue[]): SecurityPosture {
 function SecurityStatusGauge({
   posture,
   isLoading,
+  securityHref,
 }: {
   posture: SecurityPosture | null;
   isLoading: boolean;
+  securityHref: string;
 }) {
   const score = posture?.score ?? 50;
   const needleAngle = 180 - score * 1.8;
@@ -375,9 +377,9 @@ function SecurityStatusGauge({
               <p>
                 탐지 항목 <span className="font-bold text-slate-900">{issuesTotal(posture.counts)}건</span> · 탐지 규칙 <span className="font-bold text-slate-900">{posture.triggeredRuleCount}개</span> · 총 감점 <span className="font-bold text-slate-900">{posture.riskPoints}점</span>
               </p>
-              <Link href="/security" className="font-bold text-blue-700 hover:underline">
+              <a href={securityHref} className="font-bold text-blue-700 hover:underline">
                 보안 설정 확인으로 이동 →
-              </Link>
+              </a>
             </div>
             <p className="mt-3 text-xs leading-5 text-slate-500">
               이 지수는 현재 구성 점검 결과를 요약한 KubeCompass 학습용 지표이며, CVSS나 보안 인증 점수가 아닙니다.
@@ -506,6 +508,10 @@ export default function Home() {
   const [agentReceivedAt, setAgentReceivedAt] = useState<string | null>(null);
   const [agentStale, setAgentStale] = useState(false);
   const [agentClusterName, setAgentClusterName] = useState<string | null>(null);
+  const [agentRegistered, setAgentRegistered] = useState<boolean | null>(null);
+  const [homeSecurityState, setHomeSecurityState] = useState<LoadState>("loading");
+  const [homeSecurityStale, setHomeSecurityStale] = useState(false);
+  const [homeSecurityReceivedAt, setHomeSecurityReceivedAt] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -532,49 +538,59 @@ export default function Home() {
       setAgentReceivedAt(null);
       setAgentStale(false);
       setAgentClusterName(null);
+      setAgentRegistered(null);
+      setHomeSecurityState("loading");
+      setHomeSecurityStale(false);
+      setHomeSecurityReceivedAt(null);
 
       try {
-        if (agentTarget && currentView !== "home") {
+        if (!agentTarget) {
+          setLoadState("unselected");
+          setHomeSecurityState("unselected");
+          return;
+        }
+        const base = `/api/v1/workspaces/${encodeURIComponent(agentTarget.workspace)}/clusters/${encodeURIComponent(agentTarget.cluster)}`;
+        if (currentView !== "home") {
           const kind = currentView === "cluster-map" ? "topology" : "security";
-          const path = `/api/v1/workspaces/${encodeURIComponent(agentTarget.workspace)}/clusters/${encodeURIComponent(agentTarget.cluster)}/${kind}`;
-          const result = await fetchJSON<AgentDocument<ClusterTopology | SecurityReport>>(path, controller.signal);
+          const result = await fetchJSON<AgentDocument<ClusterTopology | SecurityReport>>(`${base}/${kind}`, controller.signal);
           if (isDisposed) return;
           setAgentReceivedAt(result.receivedAt);
           setAgentStale(result.stale);
           setAgentClusterName(result.clusterName);
+          setAgentRegistered(result.agentRegistered ?? null);
           if (!result.document) {
             setLoadState("empty");
             return;
           }
           if (kind === "topology") setTopology(result.document as ClusterTopology);
           else setSecurityReport(result.document as SecurityReport);
-        } else if (currentView === "cluster-map") {
-          const nextTopology = await fetchJSON<ClusterTopology>(
-            "/api/v1/topology",
-            controller.signal,
-          );
-          setSummary(null);
-          setTopology(nextTopology);
-          setSecurityReport(null);
-        } else if (currentView === "security") {
-          const nextSecurityReport = await fetchJSON<SecurityReport>(
-            "/api/v1/security-issues",
-            controller.signal,
-          );
-          setSummary(null);
-          setTopology(null);
-          setSecurityReport(nextSecurityReport);
         } else {
-          const [nextSummary, nextSecurityReport] = await Promise.all([
-            fetchJSON<ClusterSummary>("/api/v1/summary", controller.signal),
-            fetchJSON<SecurityReport>(
-              "/api/v1/security-issues",
-              controller.signal,
-            ),
+          const [summaryResult, securityResult] = await Promise.allSettled([
+            fetchJSON<AgentSummaryResponse>(`${base}/summary`, controller.signal),
+            fetchJSON<AgentDocument<SecurityReport>>(`${base}/security`, controller.signal),
           ]);
-          setSummary(nextSummary);
-          setTopology(null);
-          setSecurityReport(nextSecurityReport);
+          if (isDisposed) return;
+          if (summaryResult.status === "fulfilled") {
+            const result = summaryResult.value;
+            setSummary(result.summary);
+            setAgentClusterName(result.clusterName ?? null);
+            setAgentRegistered(result.agentRegistered ?? null);
+            setAgentStale(result.stale);
+            setAgentReceivedAt(result.summary?.receivedAt ?? null);
+            setLoadState(result.summary ? "ready" : "empty");
+          } else setLoadState("error");
+          if (securityResult.status === "fulfilled") {
+            const result = securityResult.value;
+            setSecurityReport(result.document);
+            setHomeSecurityState(result.document ? "ready" : "empty");
+            setHomeSecurityStale(result.stale);
+            setHomeSecurityReceivedAt(result.receivedAt);
+            if (summaryResult.status !== "fulfilled" || !summaryResult.value.clusterName) {
+              setAgentClusterName(result.clusterName);
+              setAgentRegistered(result.agentRegistered ?? null);
+            }
+          } else setHomeSecurityState("error");
+          return;
         }
         if (!isDisposed) setLoadState("ready");
       } catch {
@@ -945,7 +961,7 @@ export default function Home() {
       eyebrow: "CLUSTER OVERVIEW",
       title: "내 클러스터 한눈에 보기",
       description:
-        "로컬 클러스터 현황과 등록된 Agent의 수집 결과를 확인합니다.",
+        "선택한 클러스터의 Agent 수집 결과를 확인합니다.",
     },
     "cluster-map": {
       eyebrow: "RESOURCE EXPLORER",
@@ -957,7 +973,7 @@ export default function Home() {
       eyebrow: "SECURITY SCAN",
       title: "보안 설정 확인",
       description:
-        "로컬 kubeconfig 클러스터의 Kubernetes 설정을 읽기 전용으로 점검합니다.",
+        "선택한 클러스터의 Kubernetes 설정을 읽기 전용으로 점검합니다.",
     },
   };
   const activePageMeta = pageMeta[currentView];
@@ -966,19 +982,22 @@ export default function Home() {
     { href: "/cluster-map", label: "클러스터 맵", view: "cluster-map" },
     { href: "/security", label: "보안 설정 확인", view: "security" },
   ];
+  const targetHref = (path: string) => agentTarget
+    ? `${path}?workspace=${encodeURIComponent(agentTarget.workspace)}&cluster=${encodeURIComponent(agentTarget.cluster)}`
+    : path;
 
   return (
     <main className="kube-dashboard min-h-screen bg-slate-50 text-slate-950">
       <div className="min-h-screen">
         <header className="kube-topbar flex min-h-16 flex-wrap items-center gap-x-5 gap-y-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
-          <Link href="/" onClick={() => setAgentTarget(null)} className="kube-brand flex items-center gap-3">
+          <a href={targetHref("/")} className="kube-brand flex items-center gap-3">
             <span className="kube-brand-mark flex h-8 w-8 items-center justify-center rounded-lg bg-blue-700 text-sm font-black text-white">
               K
             </span>
             <span className="kube-brand-name text-sm font-black tracking-[0.14em] text-slate-900">
               KUBECOMPASS
             </span>
-          </Link>
+          </a>
           <span className="kube-topbar-divider hidden h-7 w-px bg-slate-200 sm:block" />
           <p className="kube-topbar-title text-sm font-bold text-slate-700">
             Kubernetes Resource Dashboard
@@ -1022,7 +1041,7 @@ export default function Home() {
               return (
                 <a
                   key={item.href}
-                  href={agentTarget && item.view !== "home" ? `${item.href}?workspace=${encodeURIComponent(agentTarget.workspace)}&cluster=${encodeURIComponent(agentTarget.cluster)}` : item.href}
+                  href={targetHref(item.href)}
                   aria-current={isActive ? "page" : undefined}
                   className={`kube-nav-link rounded-md px-3 py-1.5 text-sm font-semibold transition ${
                     isActive
@@ -1055,7 +1074,7 @@ export default function Home() {
                 </div>
                 <span
                   className={`w-fit rounded-full px-3 py-2 text-xs font-bold ${
-                    loadState === "ready"
+                    loadState === "ready" && agentRegistered && !agentStale
                       ? "bg-emerald-100 text-emerald-800"
                       : loadState === "error"
                         ? "bg-rose-100 text-rose-800"
@@ -1063,10 +1082,10 @@ export default function Home() {
                   }`}
                 >
                   {loadState === "ready"
-                    ? "● 로컬 클러스터 연결됨"
+                    ? agentStale || agentRegistered === false ? "● 이전 수집 결과" : agentRegistered === null ? "● Agent 상태 확인 필요" : "● 최근 수집 결과"
                     : loadState === "error"
                       ? "● 연결 확인 필요"
-                      : "● 연결 중"}
+                      : loadState === "unselected" ? "● 클러스터 선택 필요" : loadState === "empty" ? "● 수집 결과 없음" : "● 확인 중"}
                 </span>
               </div>
             </div>
@@ -1076,12 +1095,12 @@ export default function Home() {
           <div>
             <div>
               <h2 id="cluster-summary-title" className="text-xl font-bold">
-                로컬 클러스터 현황
+                {agentClusterName ? `${agentClusterName} 현황` : "클러스터 현황"}
               </h2>
               <p className="mt-1 text-sm text-slate-500">
                 {loadState === "ready" && observedAt
                   ? `마지막 확인: ${observedAt}`
-                  : "로컬 kubeconfig의 리소스 정보를 확인합니다."}
+                  : "등록된 클러스터의 Agent 수집 정보를 확인합니다."}
               </p>
               <p className="mt-1 text-xs leading-5 text-slate-500">
                 전체 클러스터 기준이며, Kubernetes 시스템 리소스도 포함합니다.
@@ -1089,14 +1108,19 @@ export default function Home() {
             </div>
           </div>
 
-          {loadState === "error" ? (
+          {agentRegistered === false && <p className="mt-3 text-sm text-amber-700">Agent가 연결되지 않았습니다. 표시된 내용은 이전 수집 결과일 수 있습니다.</p>}
+          {agentStale && <p className="mt-3 text-sm text-amber-700">현황 결과가 오래되었습니다. 서버 수신: {formatObservedAt(agentReceivedAt ?? undefined)}</p>}
+          {loadState === "unselected" ? (
+            <p className="mt-6 rounded-xl border border-blue-200 bg-blue-50 p-5 text-sm text-blue-900">아래 클러스터 목록에서 대시보드를 볼 클러스터를 선택해 주세요. 로그인 후 클러스터를 등록할 수 있습니다.</p>
+          ) : loadState === "empty" ? (
+            <p className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">아직 Agent 현황 수집 결과가 없습니다. Agent 실행과 권한을 확인해 주세요.</p>
+          ) : loadState === "error" ? (
             <div className="mt-6 rounded-xl border border-rose-200 bg-rose-50 p-5 text-rose-900">
               <p className="font-semibold">
                 클러스터 정보를 불러오지 못했습니다.
               </p>
               <p className="mt-1 text-sm leading-6">
-                Go API와 Kubernetes 클러스터가 실행 중인지 확인한 뒤 다시 시도해
-                주세요.
+                로그인 상태와 클러스터 접근 권한, API 연결을 확인해 주세요.
               </p>
             </div>
           ) : (
@@ -1113,7 +1137,7 @@ export default function Home() {
                     {card.label}
                   </p>
                   <p className="mt-6 text-5xl font-bold tracking-tight text-slate-950">
-                    {loadState === "loading" ? "-" : card.value}
+                    {loadState === "loading" ? "-" : card.value ?? "-"}
                   </p>
                 </article>
               ))}
@@ -1121,17 +1145,21 @@ export default function Home() {
           )}
         </section>
 
-            <ClusterRegistration />
-            {loadState !== "error" && (
+            <ClusterRegistration currentWorkspace={agentTarget?.workspace} currentCluster={agentTarget?.cluster} onAgentRevoked={(workspace, cluster) => { if (agentTarget?.workspace === workspace && agentTarget.cluster === cluster) setReloadKey((key) => key + 1); }} />
+            {homeSecurityStale && <p className="mt-4 text-sm text-amber-700">보안 점검 결과가 오래되었습니다. 서버 수신: {formatObservedAt(homeSecurityReceivedAt ?? undefined)}</p>}
+            {homeSecurityState === "empty" && <p className="mt-4 text-sm text-amber-700">아직 Agent 보안 점검 결과가 없습니다.</p>}
+            {homeSecurityState === "error" && <p className="mt-4 text-sm text-rose-700">보안 점검 결과를 불러오지 못했습니다. 로그인 상태와 접근 권한을 확인해 주세요.</p>}
+            {(homeSecurityState === "ready" || homeSecurityState === "loading") && agentTarget && (
               <SecurityStatusGauge
                 posture={homeSecurityPosture}
-                isLoading={loadState === "loading"}
+                isLoading={homeSecurityState === "loading"}
+                securityHref={targetHref("/security")}
               />
             )}
 
             <section className="mt-6 grid gap-4 md:grid-cols-2" aria-label="주요 기능 바로가기">
-              <Link
-                href="/cluster-map"
+              <a
+                href={targetHref("/cluster-map")}
                 className="group rounded-xl border border-slate-200 bg-white p-6 shadow-sm transition hover:-translate-y-0.5 hover:border-[#56a8ad] hover:shadow"
               >
                 <p className="text-xs font-black tracking-[0.14em] text-[#17737b]">
@@ -1146,9 +1174,9 @@ export default function Home() {
                 <p className="mt-5 text-sm font-bold text-[#17737b] transition group-hover:translate-x-1">
                   맵 열기 →
                 </p>
-              </Link>
-              <Link
-                href="/security"
+              </a>
+              <a
+                href={targetHref("/security")}
                 className="group rounded-xl border border-slate-200 bg-white p-6 shadow-sm transition hover:-translate-y-0.5 hover:border-orange-400 hover:shadow"
               >
                 <p className="text-xs font-black tracking-[0.14em] text-orange-600">
@@ -1163,7 +1191,7 @@ export default function Home() {
                 <p className="mt-5 text-sm font-bold text-orange-600 transition group-hover:translate-x-1">
                   점검 결과 열기 →
                 </p>
-              </Link>
+              </a>
             </section>
             </div>
           </section>
@@ -1184,8 +1212,8 @@ export default function Home() {
                   RESOURCE TOPOLOGY
                 </p>
                 <p className="mt-1 text-sm text-slate-600">
-                  {agentTarget ? `${agentClusterName ?? "등록한 클러스터"} · Agent 수집 결과입니다.` : "로컬 kubeconfig 클러스터의 수집 결과입니다."} Service → Pod는 설정상 선택 관계이며 실제 트래픽 관측은 아닙니다.
-                  {agentTarget && <> <a className="text-blue-700 underline" href="/cluster-map">로컬 클러스터 보기</a></>}
+                  {agentTarget ? `${agentClusterName ?? "등록한 클러스터"} · Agent 수집 결과입니다.` : "홈에서 클러스터를 선택해 주세요."} Service → Pod는 설정상 선택 관계이며 실제 트래픽 관측은 아닙니다.
+                  {agentRegistered === false && <> · <strong className="text-amber-700">Agent 미연결 · 이전 결과</strong></>}
                   {agentTarget && agentStale && <> · <strong className="text-amber-700">오래된 결과 (서버 수신: {formatObservedAt(agentReceivedAt ?? undefined)})</strong></>}
                 </p>
               </div>
@@ -1342,12 +1370,14 @@ export default function Home() {
               <div className="min-h-0 flex-1 overflow-hidden">
                 {loadState === "error" ? (
                   <div className="flex h-full items-center justify-center p-6 text-center text-sm leading-6 text-rose-700">
-                    클러스터 맵을 불러오지 못했습니다. {agentTarget ? "로그인과 클러스터 접근 권한을" : "Kubernetes API 연결을"} 확인한 뒤 새로고침해 주세요.
+                    클러스터 맵을 불러오지 못했습니다. 로그인과 클러스터 접근 권한을 확인한 뒤 새로고침해 주세요.
                   </div>
                 ) : loadState === "loading" ? (
                   <div className="flex h-full items-center justify-center text-sm font-medium text-slate-500">
                     지도를 만드는 중입니다.
                   </div>
+                ) : loadState === "unselected" ? (
+                  <div className="flex h-full items-center justify-center p-6 text-center text-sm text-slate-500">홈에서 조회할 클러스터를 선택해 주세요.</div>
                 ) : loadState === "empty" ? (
                   <div className="flex h-full items-center justify-center p-6 text-center text-sm text-slate-500">Agent가 아직 클러스터 맵을 전송하지 않았습니다. Agent 실행 상태와 권한을 확인해 주세요.</div>
                 ) : graphNodes.length === 0 ? (
@@ -1395,8 +1425,8 @@ export default function Home() {
                     {activePageMeta.eyebrow}
                   </p>
                   <p className="mt-1 text-sm text-slate-600">
-                    {agentTarget ? `${agentClusterName ?? "등록한 클러스터"} · Agent가 수집한 보안 설정 결과입니다.` : activePageMeta.description}
-                    {agentTarget && <> <a className="text-blue-700 underline" href="/security">로컬 클러스터 보기</a></>}
+                    {agentTarget ? `${agentClusterName ?? "등록한 클러스터"} · Agent가 수집한 보안 설정 결과입니다.` : "홈에서 클러스터를 선택해 주세요."}
+                    {agentRegistered === false && <> · <strong className="text-amber-700">Agent 미연결 · 이전 결과</strong></>}
                     {agentTarget && agentStale && <> · <strong className="text-amber-700">오래된 결과 (서버 수신: {formatObservedAt(agentReceivedAt ?? undefined)})</strong></>}
                   </p>
                 </div>
@@ -1550,6 +1580,8 @@ export default function Home() {
                     <p className="p-4 text-sm leading-6 text-rose-700">
                       보안 결과를 불러오지 못했습니다. 연결을 확인한 뒤 새로고침해 주세요.
                     </p>
+                  ) : loadState === "unselected" ? (
+                    <p className="p-4 text-sm leading-6 text-slate-500">홈에서 조회할 클러스터를 선택해 주세요.</p>
                   ) : loadState === "empty" ? (
                     <p className="p-4 text-sm leading-6 text-slate-500">Agent가 아직 보안 점검 결과를 전송하지 않았습니다. Agent 실행 상태와 권한을 확인해 주세요.</p>
                   ) : filteredIssues.length === 0 ? (

@@ -261,6 +261,20 @@ func TestAgentEnrollmentIntegration(t *testing.T) {
 	if got := queryDocument(a, "topology"); got.Code != 200 || !bytes.Contains(got.Body.Bytes(), []byte(`"example"`)) {
 		t.Fatalf("topology missing: %d %s", got.Code, got.Body.String())
 	}
+	if got := queryDocument(a, "topology"); !bytes.Contains(got.Body.Bytes(), []byte(`"clusterName":"agent-test"`)) || !bytes.Contains(got.Body.Bytes(), []byte(`"agentRegistered":true`)) {
+		t.Fatal("document cluster identity or Agent state missing")
+	}
+	otherCluster, err := database.CreateCluster(ctx, db, owner.ID, wid, "other-cluster")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherResult := httptest.NewRecorder()
+	otherRequest := httptest.NewRequest("GET", "/", nil)
+	otherRequest.AddCookie(a)
+	s.ClusterDocument(otherResult, otherRequest, wid.String(), otherCluster.ID.String(), "topology")
+	if otherResult.Code != 200 || !bytes.Contains(otherResult.Body.Bytes(), []byte(`"document":null`)) || bytes.Contains(otherResult.Body.Bytes(), []byte(`"example"`)) {
+		t.Fatal("another cluster received the first cluster's map")
+	}
 	if got := queryDocument(b, "security"); got.Code != 404 {
 		t.Fatalf("foreign security: %d", got.Code)
 	}
@@ -321,6 +335,9 @@ func TestAgentEnrollmentIntegration(t *testing.T) {
 	gotSummary := querySummary(a)
 	if gotSummary.Code != 200 || !bytes.Contains(gotSummary.Body.Bytes(), []byte(`"pods":5`)) {
 		t.Fatalf("summary not stored: %d %s", gotSummary.Code, gotSummary.Body.String())
+	}
+	if !bytes.Contains(gotSummary.Body.Bytes(), []byte(`"clusterName":"agent-test"`)) || !bytes.Contains(gotSummary.Body.Bytes(), []byte(`"agentRegistered":true`)) {
+		t.Fatal("summary cluster identity or Agent state missing")
 	}
 	if got := querySummary(b); got.Code != 404 {
 		t.Fatalf("foreign stored summary: %d", got.Code)
@@ -394,8 +411,15 @@ func TestAgentEnrollmentIntegration(t *testing.T) {
 	}
 	// A replacement agent must not inherit the previous cluster's snapshot.
 	replacementToken := tokenFrom(issue(a, "http://localhost:3000"))
-	if got := enroll(replacementToken); got.Code != 201 {
-		t.Fatalf("replacement enrollment: %d", got.Code)
+	replacement := enroll(replacementToken)
+	if replacement.Code != 201 {
+		t.Fatalf("replacement enrollment: %d", replacement.Code)
+	}
+	var replacementData struct {
+		Credential string `json:"agentCredential"`
+	}
+	if err := json.Unmarshal(replacement.Body.Bytes(), &replacementData); err != nil {
+		t.Fatal(err)
 	}
 	if got := querySummary(a); got.Code != 200 || !bytes.Contains(got.Body.Bytes(), []byte(`"summary":null`)) {
 		t.Fatalf("old summary survived replacement: %d %s", got.Code, got.Body.String())
@@ -412,6 +436,13 @@ func TestAgentEnrollmentIntegration(t *testing.T) {
 	if err := client.SendSummary(ctx, creds, summary); err == nil {
 		t.Fatal("replaced agent could send summary")
 	}
+	newCreds := agent.Credentials{ClusterID: cluster.ID.String(), AgentCredential: replacementData.Credential}
+	if err := client.SendSummary(ctx, newCreds, summary); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SendDocument(ctx, newCreds, "security", report); err != nil {
+		t.Fatal(err)
+	}
 	w = httptest.NewRecorder()
 	r = httptest.NewRequest("POST", "/", nil)
 	r.Header.Set("Origin", "http://localhost:3000")
@@ -420,7 +451,13 @@ func TestAgentEnrollmentIntegration(t *testing.T) {
 	if w.Code != 204 {
 		t.Fatal("revoke failed")
 	}
-	if err := client.SendSummary(ctx, creds, summary); err == nil {
+	if got := querySummary(a); !bytes.Contains(got.Body.Bytes(), []byte(`"agentRegistered":false`)) || !bytes.Contains(got.Body.Bytes(), []byte(`"pods":5`)) {
+		t.Fatal("revoked Agent state missing from summary")
+	}
+	if got := queryDocument(a, "security"); !bytes.Contains(got.Body.Bytes(), []byte(`"agentRegistered":false`)) || !bytes.Contains(got.Body.Bytes(), []byte(`"issue"`)) {
+		t.Fatal("revoked Agent state missing from document")
+	}
+	if err := client.SendSummary(ctx, newCreds, summary); err == nil {
 		t.Fatal("revoked agent could send summary")
 	}
 }

@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"log"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"time"
 
@@ -15,10 +17,32 @@ import (
 )
 
 func main() {
-	client, clientErr := cluster.NewClient()
+	localEnabled := os.Getenv("ENABLE_LOCAL_CLUSTER_API") == "true"
+	listenAddress := os.Getenv("API_LISTEN_ADDRESS")
+	if listenAddress == "" {
+		listenAddress = "127.0.0.1:8080"
+	}
+	clientID, clientSecret, publicURL := os.Getenv("GITHUB_CLIENT_ID"), os.Getenv("GITHUB_CLIENT_SECRET"), os.Getenv("PUBLIC_BASE_URL")
+	if localEnabled {
+		host, _, err := net.SplitHostPort(listenAddress)
+		if err != nil || !isLoopback(host) {
+			log.Fatal("local cluster API requires a loopback API_LISTEN_ADDRESS")
+		}
+		if publicURL != "" {
+			u, err := url.Parse(publicURL)
+			if err != nil || !isLoopback(u.Hostname()) {
+				log.Fatal("local cluster API requires a loopback PUBLIC_BASE_URL")
+			}
+		}
+		log.Print("WARNING: unauthenticated local cluster API enabled for local development")
+	}
+	var client *cluster.Client
+	var clientErr error
+	if localEnabled {
+		client, clientErr = cluster.NewClient()
+	}
 	var databaseCheck func(context.Context) error
 	var authServer *auth.Server
-	clientID, clientSecret, publicURL := os.Getenv("GITHUB_CLIENT_ID"), os.Getenv("GITHUB_CLIENT_SECRET"), os.Getenv("PUBLIC_BASE_URL")
 	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
 		db, err := database.Open(dsn)
 		if err != nil {
@@ -35,18 +59,18 @@ func main() {
 	} else if clientID != "" || clientSecret != "" || publicURL != "" {
 		log.Fatal("DATABASE_URL is required when GitHub login is configured")
 	}
-	router := newRouter(client, clientErr, databaseCheck, authServer)
-
-	listenAddress := os.Getenv("API_LISTEN_ADDRESS")
-	if listenAddress == "" {
-		listenAddress = "127.0.0.1:8080"
-	}
+	router := newRouter(client, clientErr, databaseCheck, authServer, localEnabled)
 	if err := router.Run(listenAddress); err != nil {
 		log.Fatalf("start API: %v", err)
 	}
 }
 
-func newRouter(client *cluster.Client, clientErr error, databaseCheck func(context.Context) error, authServer *auth.Server) *gin.Engine {
+func isLoopback(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
+}
+
+func newRouter(client *cluster.Client, clientErr error, databaseCheck func(context.Context) error, authServer *auth.Server, localEnabled bool) *gin.Engine {
 	router := gin.New()
 	if err := router.SetTrustedProxies(nil); err != nil {
 		panic(err)
@@ -104,9 +128,16 @@ func newRouter(client *cluster.Client, clientErr error, databaseCheck func(conte
 	router.GET("/readyz", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 		defer cancel()
-		clusterConnected := clientErr == nil && client != nil && client.CheckConnection(ctx) == nil
-		response := gin.H{"status": "ok", "clusterConnected": clusterConnected}
-		ready := clusterConnected
+		response := gin.H{"status": "ok"}
+		ready := true
+		if localEnabled {
+			clusterConnected := clientErr == nil && client != nil && client.CheckConnection(ctx) == nil
+			response["clusterConnected"] = clusterConnected
+			ready = clusterConnected
+		} else {
+			response["authenticationEnabled"] = authServer != nil
+			ready = databaseCheck != nil && authServer != nil
+		}
 		if databaseCheck != nil {
 			dbCtx, dbCancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 			defer dbCancel()
@@ -122,56 +153,58 @@ func newRouter(client *cluster.Client, clientErr error, databaseCheck func(conte
 		c.JSON(http.StatusOK, response)
 	})
 
-	router.GET("/api/v1/summary", func(c *gin.Context) {
-		if clientErr != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"error": "Kubernetes cluster is not reachable",
-			})
-			return
-		}
+	if localEnabled {
+		router.GET("/api/v1/summary", func(c *gin.Context) {
+			if clientErr != nil {
+				c.JSON(http.StatusServiceUnavailable, gin.H{
+					"error": "Kubernetes cluster is not reachable",
+				})
+				return
+			}
 
-		summary, err := client.Summary(c.Request.Context())
-		if err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"error": "Unable to read cluster resources"})
-			return
-		}
+			summary, err := client.Summary(c.Request.Context())
+			if err != nil {
+				c.JSON(http.StatusBadGateway, gin.H{"error": "Unable to read cluster resources"})
+				return
+			}
 
-		c.JSON(http.StatusOK, summary)
-	})
+			c.JSON(http.StatusOK, summary)
+		})
 
-	router.GET("/api/v1/topology", func(c *gin.Context) {
-		if clientErr != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"error": "Kubernetes cluster is not reachable",
-			})
-			return
-		}
+		router.GET("/api/v1/topology", func(c *gin.Context) {
+			if clientErr != nil {
+				c.JSON(http.StatusServiceUnavailable, gin.H{
+					"error": "Kubernetes cluster is not reachable",
+				})
+				return
+			}
 
-		topology, err := client.Topology(c.Request.Context())
-		if err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"error": "Unable to read cluster topology"})
-			return
-		}
+			topology, err := client.Topology(c.Request.Context())
+			if err != nil {
+				c.JSON(http.StatusBadGateway, gin.H{"error": "Unable to read cluster topology"})
+				return
+			}
 
-		c.JSON(http.StatusOK, topology)
-	})
+			c.JSON(http.StatusOK, topology)
+		})
 
-	router.GET("/api/v1/security-issues", func(c *gin.Context) {
-		if clientErr != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{
-				"error": "Kubernetes cluster is not reachable",
-			})
-			return
-		}
+		router.GET("/api/v1/security-issues", func(c *gin.Context) {
+			if clientErr != nil {
+				c.JSON(http.StatusServiceUnavailable, gin.H{
+					"error": "Kubernetes cluster is not reachable",
+				})
+				return
+			}
 
-		report, err := client.SecurityIssues(c.Request.Context())
-		if err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"error": "Unable to read security issues"})
-			return
-		}
+			report, err := client.SecurityIssues(c.Request.Context())
+			if err != nil {
+				c.JSON(http.StatusBadGateway, gin.H{"error": "Unable to read security issues"})
+				return
+			}
 
-		c.JSON(http.StatusOK, report)
-	})
+			c.JSON(http.StatusOK, report)
+		})
+	}
 
 	return router
 }

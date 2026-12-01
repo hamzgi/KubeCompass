@@ -6,7 +6,7 @@ type Workspace = { id: string; name: string; role: string };
 type Cluster = { id: string; name: string; createdAt: string; agentRegistered: boolean; lastSeenAt: string | null };
 type AgentSummary = { namespaces: number; pods: number; services: number; observedAt: string; receivedAt: string };
 
-export default function ClusterRegistration() {
+export default function ClusterRegistration({ currentWorkspace, currentCluster, onAgentRevoked }: { currentWorkspace?: string; currentCluster?: string; onAgentRevoked: (workspace: string, cluster: string) => void }) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selected, setSelected] = useState("");
   const [clusters, setClusters] = useState<Cluster[]>([]);
@@ -36,14 +36,14 @@ export default function ClusterRegistration() {
         if (!list.ok) throw new Error();
         const data: { workspaces: Workspace[] } = await list.json();
         setWorkspaces(data.workspaces);
-        setSelected(data.workspaces[0]?.id ?? "");
+        setSelected(data.workspaces.find((workspace) => workspace.id === currentWorkspace)?.id ?? data.workspaces[0]?.id ?? "");
       } catch {
         if (!controller.signal.aborted) setError("Workspace를 불러오지 못했습니다.");
       }
     }
     void load();
     return () => controller.abort();
-  }, []);
+  }, [currentWorkspace]);
 
   useEffect(() => {
     if (!selected) return;
@@ -138,6 +138,7 @@ export default function ClusterRegistration() {
       if (!response.ok) throw new Error("Agent 자격 증명을 폐기하지 못했습니다.");
       setClusters((current) => current.map((cluster) => cluster.id === clusterId ? { ...cluster, agentRegistered: false, lastSeenAt: null } : cluster));
       setToken((current) => current?.clusterId === clusterId ? null : current);
+      onAgentRevoked(selected, clusterId);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Agent 자격 증명을 폐기하지 못했습니다.");
     } finally { setTokenBusy(""); }
@@ -148,7 +149,7 @@ export default function ClusterRegistration() {
   return (
     <section className="mt-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm" aria-labelledby="registered-clusters-title">
       <h2 id="registered-clusters-title" className="text-xl font-bold">내 클러스터 등록</h2>
-      <p className="mt-2 text-sm text-slate-600">위 현황은 로컬 클러스터 기준입니다. 아래 버튼을 통해 등록된 클러스터의 Agent 수집 현황, 맵과 보안 점검 결과를 확인할 수 있습니다.</p>
+      <p className="mt-2 text-sm text-slate-600">클러스터를 선택하면 홈, 맵과 보안 점검에 해당 Agent의 수집 결과가 표시됩니다.</p>
       {workspaces.length > 0 && <>
         <label className="mt-4 block text-sm font-semibold" htmlFor="cluster-workspace">Workspace</label>
         <select id="cluster-workspace" value={selected} onChange={(event) => { setViewCluster(""); setSummary(null); setSummaryState("idle"); setSelected(event.target.value); }} disabled={saving || Boolean(tokenBusy)} className="mt-1 rounded border border-slate-300 px-3 py-2 text-sm">
@@ -161,7 +162,7 @@ export default function ClusterRegistration() {
         </form>}
         {loading ? <p className="mt-4 text-sm text-slate-500">목록을 불러오는 중입니다.</p> : clusters.length ? <ul className="mt-4 divide-y divide-slate-100">{clusters.map((cluster) => <li key={cluster.id} className="py-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2"><div><span className="font-semibold">{cluster.name}</span><span className="ml-2 text-slate-500">{cluster.agentRegistered ? (cluster.lastSeenAt ? `Agent 등록됨 · 마지막 신호 ${new Date(cluster.lastSeenAt).toLocaleString("ko-KR")}` : "Agent 등록됨 · 신호 없음") : "이름만 등록됨 · Agent 미연결"}</span></div>
-          <div className="flex flex-wrap gap-2"><button type="button" onClick={() => { setViewCluster(cluster.id); if (viewCluster === cluster.id) setListVersion((version) => version + 1); }} className="rounded border border-blue-300 px-3 py-1.5 text-blue-700">수집 현황 보기</button><a href={`/cluster-map?workspace=${encodeURIComponent(selected)}&cluster=${encodeURIComponent(cluster.id)}`} className="rounded border border-blue-300 px-3 py-1.5 text-blue-700">Agent 맵</a><a href={`/security?workspace=${encodeURIComponent(selected)}&cluster=${encodeURIComponent(cluster.id)}`} className="rounded border border-blue-300 px-3 py-1.5 text-blue-700">Agent 보안 점검</a>{canRegister && <><button type="button" disabled={Boolean(tokenBusy)} onClick={() => void issueToken(cluster.id)} className="rounded border border-blue-300 px-3 py-1.5 text-blue-700 disabled:opacity-50">등록 토큰 발급</button><button type="button" disabled={Boolean(tokenBusy)} onClick={() => void revokeAgent(cluster.id)} className="rounded border border-slate-300 px-3 py-1.5 disabled:opacity-50">Agent 인증 폐기</button></>}</div></div>
+          <div className="flex flex-wrap gap-2"><a href={`/?workspace=${encodeURIComponent(selected)}&cluster=${encodeURIComponent(cluster.id)}`} aria-current={currentWorkspace === selected && currentCluster === cluster.id ? "true" : undefined} className="rounded border border-blue-600 bg-blue-50 px-3 py-1.5 font-semibold text-blue-700">{currentWorkspace === selected && currentCluster === cluster.id ? "선택됨" : "대시보드 선택"}</a><button type="button" onClick={() => { setViewCluster(cluster.id); if (viewCluster === cluster.id) setListVersion((version) => version + 1); }} className="rounded border border-blue-300 px-3 py-1.5 text-blue-700">수집 현황 보기</button><a href={`/cluster-map?workspace=${encodeURIComponent(selected)}&cluster=${encodeURIComponent(cluster.id)}`} className="rounded border border-blue-300 px-3 py-1.5 text-blue-700">Agent 맵</a><a href={`/security?workspace=${encodeURIComponent(selected)}&cluster=${encodeURIComponent(cluster.id)}`} className="rounded border border-blue-300 px-3 py-1.5 text-blue-700">Agent 보안 점검</a>{canRegister && <><button type="button" disabled={Boolean(tokenBusy)} onClick={() => void issueToken(cluster.id)} className="rounded border border-blue-300 px-3 py-1.5 text-blue-700 disabled:opacity-50">등록 토큰 발급</button><button type="button" disabled={Boolean(tokenBusy)} onClick={() => void revokeAgent(cluster.id)} className="rounded border border-slate-300 px-3 py-1.5 disabled:opacity-50">Agent 인증 폐기</button></>}</div></div>
           {token?.clusterId === cluster.id && <div className="mt-3 rounded border border-amber-200 bg-amber-50 p-3"><p className="font-semibold text-amber-900">등록 토큰 · {new Date(token.expiresAt).toLocaleString("ko-KR")}까지 · 1회 사용</p><p className="mt-1 text-amber-900">비밀번호처럼 보관하세요. 다시 표시되지 않으며, 새 토큰 발급 시 이전 미사용 토큰은 폐기됩니다. 로컬 Agent 또는 Helm 설치 안내를 확인하세요.</p><code className="mt-2 block break-all select-all">{token.value}</code><button type="button" onClick={() => { void navigator.clipboard.writeText(token.value).then(() => setCopyStatus("복사했습니다.")).catch(() => setCopyStatus("복사하지 못했습니다. 직접 선택해 복사해 주세요.")); }} className="mt-2 rounded border border-slate-300 bg-white px-3 py-1">복사</button><button type="button" onClick={() => { setToken(null); setCopyStatus(""); }} className="ml-2 rounded border border-slate-300 bg-white px-3 py-1">닫기</button>{copyStatus && <span role="status" className="ml-2">{copyStatus}</span>}</div>}
         </li>)}</ul> : !error && <p className="mt-4 text-sm text-slate-500">등록된 클러스터가 없습니다.</p>}
         {viewCluster && <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4" aria-live="polite">

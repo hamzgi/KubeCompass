@@ -52,22 +52,23 @@ func StoreAgentDocument(ctx context.Context, db *sql.DB, hash []byte, kind strin
 	return id, nil
 }
 
-func ReadAgentDocument(ctx context.Context, db *sql.DB, userID, wid, cid uuid.UUID, kind string) (string, json.RawMessage, *time.Time, error) {
+func ReadAgentDocument(ctx context.Context, db *sql.DB, userID, wid, cid uuid.UUID, kind string) (string, bool, json.RawMessage, *time.Time, error) {
 	if kind != "topology" && kind != "security" {
-		return "", nil, nil, ErrInvalid
+		return "", false, nil, nil, ErrInvalid
 	}
 	var name string
+	var registered bool
 	var payload []byte
 	var received sql.NullTime
-	err := db.QueryRowContext(ctx, `SELECT c.name,d.payload,d.received_at FROM clusters c JOIN memberships m ON m.workspace_id=c.workspace_id LEFT JOIN agent_cluster_documents d ON d.cluster_id=c.id AND d.kind=$4 WHERE c.id=$1 AND c.workspace_id=$2 AND m.user_id=$3`, cid, wid, userID, kind).Scan(&name, &payload, &received)
+	err := db.QueryRowContext(ctx, `SELECT c.name,(a.cluster_id IS NOT NULL),d.payload,d.received_at FROM clusters c JOIN memberships m ON m.workspace_id=c.workspace_id LEFT JOIN agents a ON a.cluster_id=c.id LEFT JOIN agent_cluster_documents d ON d.cluster_id=c.id AND d.kind=$4 WHERE c.id=$1 AND c.workspace_id=$2 AND m.user_id=$3`, cid, wid, userID, kind).Scan(&name, &registered, &payload, &received)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil, nil, ErrNotFound
+		return "", false, nil, nil, ErrNotFound
 	}
 	if err != nil {
-		return "", nil, nil, err
+		return "", false, nil, nil, err
 	}
 	if !received.Valid {
-		return name, nil, nil, nil
+		return name, registered, nil, nil, nil
 	}
-	return name, json.RawMessage(payload), &received.Time, nil
+	return name, registered, json.RawMessage(payload), &received.Time, nil
 }

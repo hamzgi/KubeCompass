@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/hamzgi/KubeCompass/services/api/internal/auth"
 	"github.com/hamzgi/KubeCompass/services/api/internal/cluster"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
@@ -38,7 +39,7 @@ func TestHealthAndReadiness(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			response := httptest.NewRecorder()
-			newRouter(tt.client, tt.clientErr, nil, nil).ServeHTTP(response, httptest.NewRequest(http.MethodGet, tt.path, nil))
+			newRouter(tt.client, tt.clientErr, nil, nil, true).ServeHTTP(response, httptest.NewRequest(http.MethodGet, tt.path, nil))
 			if response.Code != tt.want {
 				t.Fatalf("got status %d, want %d", response.Code, tt.want)
 			}
@@ -59,7 +60,7 @@ func TestReadinessIncludesConfiguredDatabase(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			newRouter(client, nil, tc.check, nil).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+			newRouter(client, nil, tc.check, nil, true).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 			if w.Code != tc.want {
 				t.Fatalf("got %d, want %d", w.Code, tc.want)
 			}
@@ -67,5 +68,36 @@ func TestReadinessIncludesConfiguredDatabase(t *testing.T) {
 				t.Fatal("database error leaked")
 			}
 		})
+	}
+}
+
+func TestCentralModeDisablesLocalClusterEndpoints(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := newRouter(nil, nil, func(context.Context) error { return nil }, nil, false)
+	for _, path := range []string{"/api/v1/summary", "/api/v1/topology", "/api/v1/security-issues"} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("%s: got %d", path, w.Code)
+		}
+	}
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "clusterConnected") {
+		t.Fatalf("central readiness: %d %s", w.Code, w.Body.String())
+	}
+	router = newRouter(nil, nil, func(context.Context) error { return nil }, &auth.Server{}, false)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("configured central readiness: %d", w.Code)
+	}
+}
+
+func TestLoopbackAddress(t *testing.T) {
+	for host, want := range map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true, "0.0.0.0": false, "example.com": false, "": false} {
+		if isLoopback(host) != want {
+			t.Fatalf("unexpected result for %s", host)
+		}
 	}
 }
