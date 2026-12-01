@@ -10,11 +10,21 @@ import (
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/hamzgi/KubeCompass/services/api/internal/cluster"
+	"github.com/hamzgi/KubeCompass/services/api/internal/database"
 )
 
 func main() {
 	client, clientErr := cluster.NewClient()
-	router := newRouter(client, clientErr)
+	var databaseCheck func(context.Context) error
+	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
+		db, err := database.Open(dsn)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer db.Close()
+		databaseCheck = db.PingContext
+	}
+	router := newRouter(client, clientErr, databaseCheck)
 
 	listenAddress := os.Getenv("API_LISTEN_ADDRESS")
 	if listenAddress == "" {
@@ -25,7 +35,7 @@ func main() {
 	}
 }
 
-func newRouter(client *cluster.Client, clientErr error) *gin.Engine {
+func newRouter(client *cluster.Client, clientErr error, databaseCheck func(context.Context) error) *gin.Engine {
 	router := gin.New()
 	if err := router.SetTrustedProxies(nil); err != nil {
 		panic(err)
@@ -49,17 +59,24 @@ func newRouter(client *cluster.Client, clientErr error) *gin.Engine {
 	})
 
 	router.GET("/readyz", func(c *gin.Context) {
-		if clientErr != nil || client == nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "degraded", "clusterConnected": false})
-			return
-		}
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 		defer cancel()
-		if err := client.CheckConnection(ctx); err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "degraded", "clusterConnected": false})
+		clusterConnected := clientErr == nil && client != nil && client.CheckConnection(ctx) == nil
+		response := gin.H{"status": "ok", "clusterConnected": clusterConnected}
+		ready := clusterConnected
+		if databaseCheck != nil {
+			dbCtx, dbCancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+			defer dbCancel()
+			databaseConnected := databaseCheck(dbCtx) == nil
+			response["databaseConnected"] = databaseConnected
+			ready = ready && databaseConnected
+		}
+		if !ready {
+			response["status"] = "degraded"
+			c.JSON(http.StatusServiceUnavailable, response)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"status": "ok", "clusterConnected": true})
+		c.JSON(http.StatusOK, response)
 	})
 
 	router.GET("/api/v1/summary", func(c *gin.Context) {

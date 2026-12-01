@@ -1,12 +1,10 @@
 -- Initial data model only. API authentication and authorization are not yet implemented.
-BEGIN;
 
 CREATE TABLE users (
     id uuid PRIMARY KEY,
     display_name text NOT NULL CHECK (length(trim(display_name)) BETWEEN 1 AND 200),
     created_at timestamptz NOT NULL DEFAULT now()
 );
-
 -- Identities are bound by the provider and its immutable subject, never email.
 CREATE TABLE identities (
     id uuid PRIMARY KEY,
@@ -41,5 +39,3 @@ CREATE TABLE clusters (
     UNIQUE (workspace_id, name),
     UNIQUE (workspace_id, id)
 );
-
-COMMIT;
