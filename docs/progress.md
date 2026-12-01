@@ -1,5 +1,7 @@
 # KubeCompass 진행 현황 및 개발 계획
 
+> 이 문서는 초기 개발 당시 기록입니다. 현재 서비스 전환 계획과 완료 조건은 [서비스 전환 계획](service-roadmap.md)을 확인합니다.
+
 기준일: 2026-10-06
 
 ## 1. 프로젝트 소개
@@ -19,7 +21,7 @@ KubeCompass는 Kubernetes를 처음 접하는 사람도 자신의 클러스터 �
 
 현재 API는 다음 두 주소를 제공합니다.
 
-- `GET /healthz`: API와 Kubernetes 연결 상태를 확인합니다.
+- `GET /healthz`: API 프로세스 응답 상태를 확인합니다. Kubernetes 연결은 `GET /readyz`에서 확인합니다.
 - `GET /api/v1/summary`: Namespace, Pod, Service 개수와 조회 시각을 반환합니다.
 
 조회 로직은 Namespace, Pod, Service만 읽습니다. Secret의 실제 값은 의도적으로 읽지 않습니다. 이 읽기 전용 원칙은 이후 Agent와 보안 점검 기능을 구현할 때도 유지합니다.

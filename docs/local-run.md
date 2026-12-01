@@ -46,15 +46,18 @@ go run ./cmd/api
 다음 메시지가 나타나고 터미널이 실행 상태로 유지되면 정상입니다.
 
 ```text
-Listening and serving HTTP on :8080
+Listening and serving HTTP on 127.0.0.1:8080
 ```
 
 API가 정상인지 별도 터미널에서 확인할 수 있습니다.
 
 ```bash
 curl http://127.0.0.1:8080/healthz
+curl http://127.0.0.1:8080/readyz
 curl http://127.0.0.1:8080/api/v1/summary
 ```
+
+`/healthz`는 API 프로세스가 응답하는지 확인하고, `/readyz`는 Kubernetes에 접속해 Namespace를 조회할 수 있는지 확인합니다. API는 인증이 없으므로 신뢰할 수 없는 네트워크에 공개하지 않습니다.
 
 ## 3. 웹 대시보드 실행
 

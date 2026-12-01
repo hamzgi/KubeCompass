@@ -62,6 +62,16 @@ func NewClientWithClientset(clientset kubernetes.Interface) *Client {
 	return &Client{clientset: clientset}
 }
 
+// CheckConnection verifies that the configured cluster is reachable and that
+// the client can read namespaces, which the dashboard requires.
+func (c *Client) CheckConnection(ctx context.Context) error {
+	_, err := c.clientset.CoreV1().Namespaces().List(ctx, metav1.ListOptions{Limit: 1})
+	if err != nil {
+		return fmt.Errorf("check Kubernetes connection: %w", err)
+	}
+	return nil
+}
+
 // Summary reads only the resources shown on the initial dashboard.
 func (c *Client) Summary(ctx context.Context) (Summary, error) {
 	namespaces, err := c.clientset.CoreV1().Namespaces().List(ctx, metav1.ListOptions{})

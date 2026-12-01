@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"log"
 	"net/http"
 	"os"
 	"time"
@@ -12,8 +14,22 @@ import (
 
 func main() {
 	client, clientErr := cluster.NewClient()
+	router := newRouter(client, clientErr)
 
+	listenAddress := os.Getenv("API_LISTEN_ADDRESS")
+	if listenAddress == "" {
+		listenAddress = "127.0.0.1:8080"
+	}
+	if err := router.Run(listenAddress); err != nil {
+		log.Fatalf("start API: %v", err)
+	}
+}
+
+func newRouter(client *cluster.Client, clientErr error) *gin.Engine {
 	router := gin.New()
+	if err := router.SetTrustedProxies(nil); err != nil {
+		panic(err)
+	}
 	router.Use(gin.Logger(), gin.Recovery())
 	router.Use(cors.New(cors.Config{
 		AllowOrigins: []string{
@@ -29,7 +45,17 @@ func main() {
 	}))
 
 	router.GET("/healthz", func(c *gin.Context) {
-		if clientErr != nil {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+
+	router.GET("/readyz", func(c *gin.Context) {
+		if clientErr != nil || client == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "degraded", "clusterConnected": false})
+			return
+		}
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+		defer cancel()
+		if err := client.CheckConnection(ctx); err != nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "degraded", "clusterConnected": false})
 			return
 		}
@@ -87,10 +113,5 @@ func main() {
 		c.JSON(http.StatusOK, report)
 	})
 
-	listenAddress := os.Getenv("API_LISTEN_ADDRESS")
-	if listenAddress == "" {
-		listenAddress = ":8080"
-	}
-
-	_ = router.Run(listenAddress)
+	return router
 }
