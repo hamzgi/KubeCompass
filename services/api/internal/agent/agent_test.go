@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -73,6 +74,50 @@ func TestRejectUnsafeAgentServer(t *testing.T) {
 	}
 	if _, err := New("http://localhost:3000"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCustomCAEnforcesTLSVerification(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
+	defer server.Close()
+	client, err := New(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, err := client.http.Get(server.URL); err == nil {
+		resp.Body.Close()
+		t.Fatal("untrusted certificate accepted")
+	}
+	path := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	client, err = NewWithCA(server.URL, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := client.http.Get(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatal("trusted certificate rejected")
+	}
+	client.http.Transport.(*http.Transport).TLSClientConfig.ServerName = "incorrect.example"
+	client.http.Transport.(*http.Transport).CloseIdleConnections()
+	if resp, err := client.http.Get(server.URL); err == nil {
+		resp.Body.Close()
+		t.Fatal("certificate with mismatched hostname accepted")
+	}
+	if err := os.WriteFile(path, []byte("invalid"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewWithCA(server.URL, path); err == nil {
+		t.Fatal("invalid CA accepted")
+	}
+	if _, err := NewWithCA(server.URL, filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Fatal("missing CA accepted")
 	}
 }
 

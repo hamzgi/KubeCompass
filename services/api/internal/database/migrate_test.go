@@ -39,7 +39,7 @@ func TestMigrationIntegration(t *testing.T) {
 		}
 	}
 	var count int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM kubecompass_schema_migrations`).Scan(&count); err != nil || count != 3 {
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM kubecompass_schema_migrations`).Scan(&count); err != nil || count != 5 {
 		t.Fatalf("history count=%d err=%v", count, err)
 	}
 	original, err := migrations.Files.ReadFile("0001_identity_and_workspaces.sql")
@@ -54,7 +54,15 @@ func TestMigrationIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	changed := fstest.MapFS{"0001_identity_and_workspaces.sql": &fstest.MapFile{Data: append(append([]byte{}, original...), []byte("\n-- modified")...)}, "0002_auth_sessions.sql": &fstest.MapFile{Data: second}, "0003_agent_enrollment.sql": &fstest.MapFile{Data: third}}
+	fourth, err := migrations.Files.ReadFile("0004_agent_summaries.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fifth, err := migrations.Files.ReadFile("0005_agent_documents.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := fstest.MapFS{"0001_identity_and_workspaces.sql": &fstest.MapFile{Data: append(append([]byte{}, original...), []byte("\n-- modified")...)}, "0002_auth_sessions.sql": &fstest.MapFile{Data: second}, "0003_agent_enrollment.sql": &fstest.MapFile{Data: third}, "0004_agent_summaries.sql": &fstest.MapFile{Data: fourth}, "0005_agent_documents.sql": &fstest.MapFile{Data: fifth}}
 	if err := database.Migrate(ctx, db, changed); err == nil {
 		t.Fatal("modified migration accepted")
 	}
@@ -62,7 +70,9 @@ func TestMigrationIntegration(t *testing.T) {
 		"0001_identity_and_workspaces.sql": &fstest.MapFile{Data: original},
 		"0002_auth_sessions.sql":           &fstest.MapFile{Data: second},
 		"0003_agent_enrollment.sql":        &fstest.MapFile{Data: third},
-		"0004_failure.sql":                 &fstest.MapFile{Data: []byte("CREATE TABLE rollback_probe (id int); SELECT nonexistent_kubecompass_function();")},
+		"0004_agent_summaries.sql":         &fstest.MapFile{Data: fourth},
+		"0005_agent_documents.sql":         &fstest.MapFile{Data: fifth},
+		"0006_failure.sql":                 &fstest.MapFile{Data: []byte("CREATE TABLE rollback_probe (id int); SELECT nonexistent_kubecompass_function();")},
 	}
 	if err := database.Migrate(ctx, db, failing); err == nil {
 		t.Fatal("invalid migration succeeded")

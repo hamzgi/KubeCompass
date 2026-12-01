@@ -84,6 +84,17 @@ func newRouter(client *cluster.Client, clientErr error, databaseCheck func(conte
 		})
 		router.POST("/api/v1/agent/enroll", gin.WrapF(authServer.EnrollAgent))
 		router.POST("/api/v1/agent/heartbeat", gin.WrapF(authServer.AgentHeartbeat))
+		router.POST("/api/v1/agent/summary", gin.WrapF(authServer.ReceiveSummary))
+		for _, kind := range []string{"topology", "security"} {
+			kind := kind
+			router.POST("/api/v1/agent/"+kind, func(c *gin.Context) { authServer.ReceiveDocument(c.Writer, c.Request, kind) })
+			router.GET("/api/v1/workspaces/:workspaceID/clusters/:clusterID/"+kind, func(c *gin.Context) {
+				authServer.ClusterDocument(c.Writer, c.Request, c.Param("workspaceID"), c.Param("clusterID"), kind)
+			})
+		}
+		router.GET("/api/v1/workspaces/:workspaceID/clusters/:clusterID/summary", func(c *gin.Context) {
+			authServer.ClusterSummary(c.Writer, c.Request, c.Param("workspaceID"), c.Param("clusterID"))
+		})
 	}
 
 	router.GET("/healthz", func(c *gin.Context) {

@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 type Workspace = { id: string; name: string; role: string };
 type Cluster = { id: string; name: string; createdAt: string; agentRegistered: boolean; lastSeenAt: string | null };
+type AgentSummary = { namespaces: number; pods: number; services: number; observedAt: string; receivedAt: string };
 
 export default function ClusterRegistration() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -18,6 +19,10 @@ export default function ClusterRegistration() {
   const [tokenBusy, setTokenBusy] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
   const [listVersion, setListVersion] = useState(0);
+  const [viewCluster, setViewCluster] = useState("");
+  const [summary, setSummary] = useState<AgentSummary | null>(null);
+  const [summaryState, setSummaryState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [stale, setStale] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -64,6 +69,27 @@ export default function ClusterRegistration() {
     void load();
     return () => controller.abort();
   }, [selected, listVersion]);
+
+  useEffect(() => {
+    if (!selected || !viewCluster) return;
+    const controller = new AbortController();
+    async function load() {
+      setSummaryState("loading");
+      setSummary(null);
+      try {
+        const response = await fetch(`/api/v1/workspaces/${selected}/clusters/${viewCluster}/summary`, { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error();
+        const data: { summary: AgentSummary | null; stale: boolean } = await response.json();
+        setSummary(data.summary);
+        setStale(data.stale);
+        setSummaryState("ready");
+      } catch {
+        if (!controller.signal.aborted) setSummaryState("error");
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [selected, viewCluster, listVersion]);
 
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -122,10 +148,10 @@ export default function ClusterRegistration() {
   return (
     <section className="mt-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm" aria-labelledby="registered-clusters-title">
       <h2 id="registered-clusters-title" className="text-xl font-bold">내 클러스터 등록</h2>
-      <p className="mt-2 text-sm text-slate-600">클러스터 이름과 Agent 등록 상태를 Workspace에 저장합니다. 위 현황은 이 PC의 로컬 클러스터이며, Agent의 Kubernetes 데이터 수집은 아직 준비 중입니다.</p>
+      <p className="mt-2 text-sm text-slate-600">위 현황은 로컬 클러스터 기준입니다. 아래 버튼을 통해 등록된 클러스터의 Agent 수집 현황, 맵과 보안 점검 결과를 확인할 수 있습니다.</p>
       {workspaces.length > 0 && <>
         <label className="mt-4 block text-sm font-semibold" htmlFor="cluster-workspace">Workspace</label>
-        <select id="cluster-workspace" value={selected} onChange={(event) => setSelected(event.target.value)} disabled={saving || Boolean(tokenBusy)} className="mt-1 rounded border border-slate-300 px-3 py-2 text-sm">
+        <select id="cluster-workspace" value={selected} onChange={(event) => { setViewCluster(""); setSummary(null); setSummaryState("idle"); setSelected(event.target.value); }} disabled={saving || Boolean(tokenBusy)} className="mt-1 rounded border border-slate-300 px-3 py-2 text-sm">
           {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
         </select>
         <button type="button" disabled={saving || Boolean(tokenBusy)} onClick={() => setListVersion((version) => version + 1)} className="ml-2 rounded border border-slate-300 px-3 py-2 text-sm disabled:opacity-50">목록 새로고침</button>
@@ -135,9 +161,16 @@ export default function ClusterRegistration() {
         </form>}
         {loading ? <p className="mt-4 text-sm text-slate-500">목록을 불러오는 중입니다.</p> : clusters.length ? <ul className="mt-4 divide-y divide-slate-100">{clusters.map((cluster) => <li key={cluster.id} className="py-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2"><div><span className="font-semibold">{cluster.name}</span><span className="ml-2 text-slate-500">{cluster.agentRegistered ? (cluster.lastSeenAt ? `Agent 등록됨 · 마지막 신호 ${new Date(cluster.lastSeenAt).toLocaleString("ko-KR")}` : "Agent 등록됨 · 신호 없음") : "이름만 등록됨 · Agent 미연결"}</span></div>
-          {canRegister && <div className="flex gap-2"><button type="button" disabled={Boolean(tokenBusy)} onClick={() => void issueToken(cluster.id)} className="rounded border border-blue-300 px-3 py-1.5 text-blue-700 disabled:opacity-50">등록 토큰 발급</button><button type="button" disabled={Boolean(tokenBusy)} onClick={() => void revokeAgent(cluster.id)} className="rounded border border-slate-300 px-3 py-1.5 disabled:opacity-50">Agent 인증 폐기</button></div>}</div>
-          {token?.clusterId === cluster.id && <div className="mt-3 rounded border border-amber-200 bg-amber-50 p-3"><p className="font-semibold text-amber-900">등록 토큰 · {new Date(token.expiresAt).toLocaleString("ko-KR")}까지 · 1회 사용</p><p className="mt-1 text-amber-900">비밀번호처럼 보관하세요. 다시 표시되지 않으며, 새 토큰 발급 시 이전 미사용 토큰은 폐기됩니다. Helm 설치는 아직 지원하지 않습니다.</p><code className="mt-2 block break-all select-all">{token.value}</code><button type="button" onClick={() => { void navigator.clipboard.writeText(token.value).then(() => setCopyStatus("복사했습니다.")).catch(() => setCopyStatus("복사하지 못했습니다. 직접 선택해 복사해 주세요.")); }} className="mt-2 rounded border border-slate-300 bg-white px-3 py-1">복사</button><button type="button" onClick={() => { setToken(null); setCopyStatus(""); }} className="ml-2 rounded border border-slate-300 bg-white px-3 py-1">닫기</button>{copyStatus && <span role="status" className="ml-2">{copyStatus}</span>}</div>}
+          <div className="flex flex-wrap gap-2"><button type="button" onClick={() => { setViewCluster(cluster.id); if (viewCluster === cluster.id) setListVersion((version) => version + 1); }} className="rounded border border-blue-300 px-3 py-1.5 text-blue-700">수집 현황 보기</button><a href={`/cluster-map?workspace=${encodeURIComponent(selected)}&cluster=${encodeURIComponent(cluster.id)}`} className="rounded border border-blue-300 px-3 py-1.5 text-blue-700">Agent 맵</a><a href={`/security?workspace=${encodeURIComponent(selected)}&cluster=${encodeURIComponent(cluster.id)}`} className="rounded border border-blue-300 px-3 py-1.5 text-blue-700">Agent 보안 점검</a>{canRegister && <><button type="button" disabled={Boolean(tokenBusy)} onClick={() => void issueToken(cluster.id)} className="rounded border border-blue-300 px-3 py-1.5 text-blue-700 disabled:opacity-50">등록 토큰 발급</button><button type="button" disabled={Boolean(tokenBusy)} onClick={() => void revokeAgent(cluster.id)} className="rounded border border-slate-300 px-3 py-1.5 disabled:opacity-50">Agent 인증 폐기</button></>}</div></div>
+          {token?.clusterId === cluster.id && <div className="mt-3 rounded border border-amber-200 bg-amber-50 p-3"><p className="font-semibold text-amber-900">등록 토큰 · {new Date(token.expiresAt).toLocaleString("ko-KR")}까지 · 1회 사용</p><p className="mt-1 text-amber-900">비밀번호처럼 보관하세요. 다시 표시되지 않으며, 새 토큰 발급 시 이전 미사용 토큰은 폐기됩니다. 로컬 Agent 또는 Helm 설치 안내를 확인하세요.</p><code className="mt-2 block break-all select-all">{token.value}</code><button type="button" onClick={() => { void navigator.clipboard.writeText(token.value).then(() => setCopyStatus("복사했습니다.")).catch(() => setCopyStatus("복사하지 못했습니다. 직접 선택해 복사해 주세요.")); }} className="mt-2 rounded border border-slate-300 bg-white px-3 py-1">복사</button><button type="button" onClick={() => { setToken(null); setCopyStatus(""); }} className="ml-2 rounded border border-slate-300 bg-white px-3 py-1">닫기</button>{copyStatus && <span role="status" className="ml-2">{copyStatus}</span>}</div>}
         </li>)}</ul> : !error && <p className="mt-4 text-sm text-slate-500">등록된 클러스터가 없습니다.</p>}
+        {viewCluster && <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4" aria-live="polite">
+          <h3 className="font-semibold">Agent 수집 현황 · {clusters.find((cluster) => cluster.id === viewCluster)?.name ?? "선택된 클러스터"}</h3>
+          {summaryState === "loading" && <p className="mt-2 text-sm">결과를 불러오는 중입니다.</p>}
+          {summaryState === "error" && <p className="mt-2 text-sm text-red-700">수집 결과를 불러오지 못했습니다. API 연결과 권한을 확인해 주세요.</p>}
+          {summaryState === "ready" && !summary && <p className="mt-2 text-sm">아직 수집 결과가 없습니다. Agent 등록과 Kubernetes 읽기 권한을 확인해 주세요.</p>}
+          {summaryState === "ready" && summary && <><p className="mt-2 text-sm">Namespace {summary.namespaces} · Pod {summary.pods} · Service {summary.services}</p><p className="mt-1 text-xs text-slate-600">서버 수신: {new Date(summary.receivedAt).toLocaleString("ko-KR")} · Agent 수집: {new Date(summary.observedAt).toLocaleString("ko-KR")}</p>{stale && <p className="mt-2 text-sm text-amber-800">마지막 수집 결과가 2분 이상 지났습니다. Agent와 수집 권한을 확인해 주세요.</p>}{!clusters.find((cluster) => cluster.id === viewCluster)?.agentRegistered && <p className="mt-2 text-sm text-amber-800">Agent 인증이 폐기된 클러스터의 이전 결과입니다.</p>}</>}
+        </div>}
       </>}
       {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
     </section>

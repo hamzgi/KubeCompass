@@ -73,6 +73,14 @@ func EnrollAgent(ctx context.Context, db *sql.DB, tokenHash, credentialHash []by
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("save agent credential: %w", err)
 	}
+	// A newly enrolled agent could belong to a different physical cluster. Never
+	// present the previous agent's snapshot as the new agent's data.
+	if _, err = tx.ExecContext(ctx, `DELETE FROM agent_cluster_summaries WHERE cluster_id=$1`, clusterID); err != nil {
+		return uuid.Nil, fmt.Errorf("clear previous summary: %w", err)
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM agent_cluster_documents WHERE cluster_id=$1`, clusterID); err != nil {
+		return uuid.Nil, fmt.Errorf("clear previous documents: %w", err)
+	}
 	if err = tx.Commit(); err != nil {
 		return uuid.Nil, fmt.Errorf("commit enrollment: %w", err)
 	}

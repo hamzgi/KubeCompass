@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/hamzgi/KubeCompass/services/api/internal/agent"
+	kubecluster "github.com/hamzgi/KubeCompass/services/api/internal/cluster"
 	"github.com/hamzgi/KubeCompass/services/api/internal/database"
 	"github.com/hamzgi/KubeCompass/services/api/migrations"
 )
@@ -212,6 +213,11 @@ func TestAgentEnrollmentIntegration(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/agent/enroll", s.EnrollAgent)
 	mux.HandleFunc("POST /api/v1/agent/heartbeat", s.AgentHeartbeat)
+	mux.HandleFunc("POST /api/v1/agent/summary", s.ReceiveSummary)
+	for _, kind := range []string{"topology", "security"} {
+		kind := kind
+		mux.HandleFunc("POST /api/v1/agent/"+kind, func(w http.ResponseWriter, r *http.Request) { s.ReceiveDocument(w, r, kind) })
+	}
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	client, err := agent.New(server.URL)
@@ -226,8 +232,195 @@ func TestAgentEnrollmentIntegration(t *testing.T) {
 	if err := client.Heartbeat(ctx, creds); err != nil {
 		t.Fatal(err)
 	}
+	queryDocument := func(cookie *http.Cookie, kind string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "/", nil)
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		s.ClusterDocument(w, r, wid.String(), cluster.ID.String(), kind)
+		return w
+	}
+	if got := queryDocument(a, "topology"); got.Code != 200 || !bytes.Contains(got.Body.Bytes(), []byte(`"document":null`)) {
+		t.Fatalf("missing topology: %d %s", got.Code, got.Body.String())
+	}
+	if got := queryDocument(b, "topology"); got.Code != 404 {
+		t.Fatalf("foreign topology: %d", got.Code)
+	}
+	if got := queryDocument(nil, "security"); got.Code != 401 {
+		t.Fatalf("anonymous security: %d", got.Code)
+	}
+	topology := kubecluster.Topology{Nodes: []kubecluster.TopologyNode{{ID: "ns", Kind: "Namespace", Name: "example"}}, Edges: []kubecluster.TopologyEdge{}, ObservedAt: time.Now().UTC()}
+	report := kubecluster.SecurityReport{Issues: []kubecluster.SecurityIssue{{ID: "issue", Severity: "high", References: []kubecluster.SecurityReference{{URL: "javascript:alert(1)"}, {URL: "https://kubernetes.io/docs/"}}}}, ObservedAt: time.Now().UTC()}
+	if err := client.SendDocument(ctx, creds, "topology", topology); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SendDocument(ctx, creds, "security", report); err != nil {
+		t.Fatal(err)
+	}
+	if got := queryDocument(a, "topology"); got.Code != 200 || !bytes.Contains(got.Body.Bytes(), []byte(`"example"`)) {
+		t.Fatalf("topology missing: %d %s", got.Code, got.Body.String())
+	}
+	if got := queryDocument(b, "security"); got.Code != 404 {
+		t.Fatalf("foreign security: %d", got.Code)
+	}
+	if got := queryDocument(a, "security"); got.Code != 200 || bytes.Contains(got.Body.Bytes(), []byte("javascript:")) || !bytes.Contains(got.Body.Bytes(), []byte("kubernetes.io")) {
+		t.Fatalf("security filtering: %d %s", got.Code, got.Body.String())
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE agent_cluster_documents SET received_at=now()-interval '3 minutes' WHERE cluster_id=$1 AND kind='topology'`, cluster.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := queryDocument(a, "topology"); !bytes.Contains(got.Body.Bytes(), []byte(`"stale":true`)) {
+		t.Fatal("old topology not marked stale")
+	}
+	invalidReport := kubecluster.SecurityReport{Issues: []kubecluster.SecurityIssue{{Severity: "unexpected"}}, ObservedAt: time.Now().UTC()}
+	if err := client.SendDocument(ctx, creds, "security", invalidReport); err == nil {
+		t.Fatal("invalid severity accepted")
+	}
+	badDocument := httptest.NewRecorder()
+	badDocumentRequest := httptest.NewRequest("POST", "/", bytes.NewBufferString(`{"schemaVersion":1,"clusterId":"forged","document":{"nodes":[],"edges":[],"observedAt":"2026-01-01T00:00:00Z"}}`))
+	badDocumentRequest.Header.Set("Authorization", "Bearer "+creds.AgentCredential)
+	badDocumentRequest.Header.Set("Content-Type", "application/json")
+	s.ReceiveDocument(badDocument, badDocumentRequest, "topology")
+	if badDocument.Code != 400 {
+		t.Fatal("forged cluster ID accepted")
+	}
+	if got := queryDocument(a, "topology"); !bytes.Contains(got.Body.Bytes(), []byte(`"example"`)) {
+		t.Fatal("invalid document replaced previous result")
+	}
+	querySummary := func(cookie *http.Cookie) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "/", nil)
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		s.ClusterSummary(w, r, wid.String(), cluster.ID.String())
+		return w
+	}
+	if got := querySummary(a); got.Code != 200 || !bytes.Contains(got.Body.Bytes(), []byte(`"summary":null`)) {
+		t.Fatalf("missing summary: %d %s", got.Code, got.Body.String())
+	}
+	if got := querySummary(b); got.Code != 404 {
+		t.Fatalf("foreign summary: %d", got.Code)
+	}
+	if got := querySummary(nil); got.Code != 401 {
+		t.Fatalf("anonymous summary: %d", got.Code)
+	}
+	bad := httptest.NewRecorder()
+	badReq := httptest.NewRequest("POST", "/", bytes.NewBufferString(`{"schemaVersion":1,"namespaces":0,"pods":0,"observedAt":"2026-01-01T00:00:00Z"}`))
+	badReq.Header.Set("Authorization", "Bearer "+creds.AgentCredential)
+	badReq.Header.Set("Content-Type", "application/json")
+	s.ReceiveSummary(bad, badReq)
+	if bad.Code != 400 {
+		t.Fatalf("incomplete summary accepted: %d", bad.Code)
+	}
+	summary := kubecluster.Summary{Namespaces: 2, Pods: 5, Services: 3, ObservedAt: time.Now().UTC()}
+	if err := client.SendSummary(ctx, creds, summary); err != nil {
+		t.Fatal(err)
+	}
+	gotSummary := querySummary(a)
+	if gotSummary.Code != 200 || !bytes.Contains(gotSummary.Body.Bytes(), []byte(`"pods":5`)) {
+		t.Fatalf("summary not stored: %d %s", gotSummary.Code, gotSummary.Body.String())
+	}
+	if got := querySummary(b); got.Code != 404 {
+		t.Fatalf("foreign stored summary: %d", got.Code)
+	}
+	forged := httptest.NewRecorder()
+	forgedReq := httptest.NewRequest("POST", "/", bytes.NewBufferString(`{"schemaVersion":1,"namespaces":1,"pods":2,"services":3,"observedAt":"2026-01-01T00:00:00Z","clusterId":"00000000-0000-0000-0000-000000000001"}`))
+	forgedReq.Header.Set("Authorization", "Bearer "+creds.AgentCredential)
+	forgedReq.Header.Set("Content-Type", "application/json")
+	s.ReceiveSummary(forged, forgedReq)
+	if forged.Code != 400 {
+		t.Fatalf("client-supplied cluster ID accepted: %d", forged.Code)
+	}
+	if got := querySummary(a); got.Code != 200 || !bytes.Contains(got.Body.Bytes(), []byte(`"pods":5`)) {
+		t.Fatal("invalid update changed previous summary")
+	}
+	if os.Getenv("TEST_MINIKUBE") == "1" {
+		actualClient, err := kubecluster.NewClient()
+		if err != nil {
+			t.Fatal("local Kubernetes configuration unavailable", err)
+		}
+		actual, err := actualClient.Summary(ctx)
+		if err != nil {
+			t.Fatal("real Kubernetes summary failed", err)
+		}
+		if err := client.SendSummary(ctx, creds, actual); err != nil {
+			t.Fatal("real Kubernetes upload failed", err)
+		}
+		actualTopology, err := actualClient.Topology(ctx)
+		if err != nil {
+			t.Fatal("real topology collection failed", err)
+		}
+		if err := client.SendDocument(ctx, creds, "topology", actualTopology); err != nil {
+			t.Fatal("real topology upload failed", err)
+		}
+		actualSecurity, err := actualClient.SecurityIssues(ctx)
+		if err != nil {
+			t.Fatal("real security collection failed", err)
+		}
+		if err := client.SendDocument(ctx, creds, "security", actualSecurity); err != nil {
+			t.Fatal("real security upload failed", err)
+		}
+		var mapResult struct {
+			Document *kubecluster.Topology `json:"document"`
+		}
+		var securityResult struct {
+			Document *kubecluster.SecurityReport `json:"document"`
+		}
+		mapResponse, securityResponse := queryDocument(a, "topology"), queryDocument(a, "security")
+		if mapResponse.Code != 200 || json.Unmarshal(mapResponse.Body.Bytes(), &mapResult) != nil || mapResult.Document == nil || len(mapResult.Document.Nodes) != len(actualTopology.Nodes) || len(mapResult.Document.Edges) != len(actualTopology.Edges) {
+			t.Fatal("real topology retrieval failed")
+		}
+		if securityResponse.Code != 200 || json.Unmarshal(securityResponse.Body.Bytes(), &securityResult) != nil || securityResult.Document == nil || len(securityResult.Document.Issues) != len(actualSecurity.Issues) {
+			t.Fatal("real security retrieval failed")
+		}
+		got := querySummary(a)
+		var result struct {
+			Summary *struct {
+				Namespaces int `json:"namespaces"`
+				Pods       int `json:"pods"`
+				Services   int `json:"services"`
+			} `json:"summary"`
+		}
+		if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &result) != nil || result.Summary == nil || result.Summary.Namespaces != actual.Namespaces || result.Summary.Pods != actual.Pods || result.Summary.Services != actual.Services {
+			t.Fatal("real Kubernetes counts did not survive upload and retrieval")
+		}
+		t.Logf("real Kubernetes -> Agent -> API -> PostgreSQL -> authenticated read: namespaces=%d pods=%d services=%d", actual.Namespaces, actual.Pods, actual.Services)
+	}
 	restarted, err := client.LoadOrEnroll(ctx, path, "")
 	if err != nil || restarted != creds {
 		t.Fatal("agent restart lost credentials", err)
+	}
+	// A replacement agent must not inherit the previous cluster's snapshot.
+	replacementToken := tokenFrom(issue(a, "http://localhost:3000"))
+	if got := enroll(replacementToken); got.Code != 201 {
+		t.Fatalf("replacement enrollment: %d", got.Code)
+	}
+	if got := querySummary(a); got.Code != 200 || !bytes.Contains(got.Body.Bytes(), []byte(`"summary":null`)) {
+		t.Fatalf("old summary survived replacement: %d %s", got.Code, got.Body.String())
+	}
+	if got := queryDocument(a, "topology"); got.Code != 200 || !bytes.Contains(got.Body.Bytes(), []byte(`"document":null`)) {
+		t.Fatal("old topology survived replacement")
+	}
+	if got := queryDocument(a, "security"); got.Code != 200 || !bytes.Contains(got.Body.Bytes(), []byte(`"document":null`)) {
+		t.Fatal("old security result survived replacement")
+	}
+	if err := client.SendDocument(ctx, creds, "security", report); err == nil {
+		t.Fatal("replaced agent could send document")
+	}
+	if err := client.SendSummary(ctx, creds, summary); err == nil {
+		t.Fatal("replaced agent could send summary")
+	}
+	w = httptest.NewRecorder()
+	r = httptest.NewRequest("POST", "/", nil)
+	r.Header.Set("Origin", "http://localhost:3000")
+	r.AddCookie(a)
+	s.RevokeAgent(w, r, wid.String(), cluster.ID.String())
+	if w.Code != 204 {
+		t.Fatal("revoke failed")
+	}
+	if err := client.SendSummary(ctx, creds, summary); err == nil {
+		t.Fatal("revoked agent could send summary")
 	}
 }

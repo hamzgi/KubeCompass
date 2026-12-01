@@ -27,6 +27,19 @@ type Client struct {
 	clientset kubernetes.Interface
 }
 
+// NewInClusterClient never falls back to host kubeconfig and is used by the Agent Pod.
+func NewInClusterClient() (*Client, error) {
+	config, err := rest.InClusterConfig()
+	if err != nil {
+		return nil, fmt.Errorf("load in-cluster configuration: %w", err)
+	}
+	clientset, err := kubernetes.NewForConfig(config)
+	if err != nil {
+		return nil, fmt.Errorf("create Kubernetes client: %w", err)
+	}
+	return &Client{clientset: clientset}, nil
+}
+
 // NewClient uses in-cluster authentication when the API runs in Kubernetes and
 // falls back to KUBECONFIG or the user's standard kubeconfig for local development.
 func NewClient() (*Client, error) {
