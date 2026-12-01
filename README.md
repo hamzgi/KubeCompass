@@ -6,7 +6,7 @@ Kubernetes 초보자가 자신의 클러스터 구조와 대표적인 보안 설
 
 - `apps/web`: Next.js 기반 웹 대시보드
 - `services/api`: Kubernetes 리소스 수집 및 분석 API
-- `deploy/helm`: 향후 Agent Helm Chart를 추가할 위치 (현재 미구현)
+- `deploy/helm`: 읽기 전용 Agent 설치용 Helm Chart (개발·검증 단계)
 - `docs`: 아키텍처와 개발 문서
 
 ## 개발 원칙
@@ -17,7 +17,7 @@ Kubernetes 초보자가 자신의 클러스터 구조와 대표적인 보안 설
 
 ## 현재 상태
 
-로컬 kubeconfig의 단일 클러스터를 읽는 웹 대시보드와 Go API가 구현되어 있습니다. GitHub 로그인과 Workspace 조회는 로컬 테스트 단계이며 Agent 및 Helm Chart는 아직 구현되지 않았습니다. 로컬 클러스터 조회 API는 인증이 없으므로 로컬 개발용으로만 사용합니다.
+로컬 kubeconfig를 직접 읽는 대시보드와, 등록된 Agent의 현황·클러스터 맵·보안 점검 결과를 Workspace별로 조회하는 기능이 구현되어 있습니다. GitHub 로그인, Agent 및 Helm Chart는 개발·검증 단계입니다. 기존 로컬 클러스터 조회 API는 인증이 없으므로 인터넷에 공개하지 않습니다.
 
 실행 방법은 [로컬 실행 안내](docs/local-run.md), 향후 작업 순서와 검증 조건은 [서비스 전환 계획](docs/service-roadmap.md)을 확인합니다.
 
@@ -25,4 +25,4 @@ PostgreSQL 개발 환경과 마이그레이션 실행은 [DB 실행 안내](docs
 
 GitHub 로그인 실험 설정은 [로컬 로그인 안내](docs/github-login-local.md)를 확인합니다. 로그인은 로컬 클러스터 API에 대한 접근 제어를 제공하지 않으므로 인터넷에 공개하지 않습니다.
 
-로그인한 사용자는 [클러스터 이름을 Workspace에 등록](docs/cluster-registration.md)하고 [로컬 Agent 등록·생존 신호](docs/agent-enrollment.md)를 시험할 수 있습니다. Agent의 Kubernetes 데이터 수집과 Helm 설치는 아직 구현되지 않았습니다.
+로그인한 사용자는 [클러스터를 등록](docs/cluster-registration.md)하고 [Agent 수집과 로컬 Helm Chart](docs/agent-collection.md)를 시험할 수 있습니다. AWS 배포와 외부 환경에서의 전체 연동 검증은 아직 남아 있습니다.
