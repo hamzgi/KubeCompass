@@ -175,7 +175,7 @@ jobs:
         run: |
           set -euo pipefail
           base=http://127.0.0.1:13031
-          curl --retry 30 --retry-delay 1 --retry-connrefused -fsS "$base/" -o /dev/null
+          curl --retry 30 --retry-delay 1 --retry-all-errors --max-time 5 -fsS "$base/" -o /dev/null
           curl -fsS "$base/api/auth/session" | grep -F '"enabled":true'
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/workspaces")" = 401
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/summary")" = 404
