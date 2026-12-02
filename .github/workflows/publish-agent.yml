@@ -40,9 +40,9 @@ jobs:
           fi
           version="${RELEASE_TAG#v}"
           chart_version=$(helm show chart deploy/helm/kubecompass-agent | awk '$1 == "version:" {print $2}')
-          app_version=$(helm show chart deploy/helm/kubecompass-agent | awk '$1 == "appVersion:" {gsub(/\"/, "", $2); print $2}')
+          app_version=$(helm show chart deploy/helm/kubecompass-agent | awk '$1 == "appVersion:" {gsub(/"/, "", $2); print $2}')
           image_repo=$(helm show values deploy/helm/kubecompass-agent | awk '$1 == "repository:" {print $2; exit}')
-          image_tag=$(helm show values deploy/helm/kubecompass-agent | awk '$1 == "tag:" {gsub(/\"/, "", $2); print $2; exit}')
+          image_tag=$(helm show values deploy/helm/kubecompass-agent | awk '$1 == "tag:" {gsub(/"/, "", $2); print $2; exit}')
           owner="${REPOSITORY_OWNER,,}"
           test "$version" = "$chart_version"
           test "$version" = "$app_version"
