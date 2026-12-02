@@ -9,4 +9,4 @@ Oracle Cloud의 Ampere A1처럼 ARM64 Linux를 사용하는 서버에 배포하�
 
 CI에서도 ARM64 Linux에서 Go·DB 테스트, 웹 빌드, Agent 이미지 실행을 확인합니다. 로컬 에뮬레이션 및 GitHub ARM 실행 환경 결과는 실제 Oracle 인스턴스의 성능, 가용성, 리전별 용량이나 네트워크 설정을 보장하지 않습니다. OAuth 실제 로그인, HTTPS, 방화벽과 백업·복구, 실제 사용자 클러스터의 Agent 설치·수집은 OCI 배포 후 별도로 검증해야 합니다.
 
-현재 저장소에는 중앙 웹 및 API의 운영 배포용 Dockerfile이나 게시된 Agent 이미지·Helm Chart가 없습니다. 사용자 클러스터와 중앙 서버의 CPU 아키텍처는 달라도 되지만, 각각 사용하는 실행 파일과 이미지는 그 환경을 지원해야 합니다. `Dockerfile.agent`는 Docker BuildKit의 대상 아키텍처 인자를 이용해 `linux/amd64`와 `linux/arm64`용 Agent를 빌드할 수 있습니다. [Docker 멀티 플랫폼 빌드 안내](https://docs.docker.com/build/building/multi-platform/)
+현재 저장소에는 중앙 웹 및 API의 운영 배포용 Dockerfile이 없습니다. Agent 이미지와 Helm Chart의 게시 및 설치 방법은 [릴리스 안내](agent-release.md)를 확인하세요. 사용자 클러스터와 중앙 서버의 CPU 아키텍처는 달라도 되지만, 각각 사용하는 실행 파일과 이미지는 그 환경을 지원해야 합니다. `Dockerfile.agent`는 Docker BuildKit의 대상 아키텍처 인자를 이용해 `linux/amd64`와 `linux/arm64`용 Agent를 빌드할 수 있습니다. [Docker 멀티 플랫폼 빌드 안내](https://docs.docker.com/build/building/multi-platform/)

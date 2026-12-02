@@ -1,0 +1,103 @@
+name: Publish Agent
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-agent-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: 릴리스 버전 확인
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      owner: ${{ steps.version.outputs.owner }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: azure/setup-helm@0697c8e2d5a705b86834a17ed8d5d2a996d3a464 # v5
+        with:
+          version: v4.3.0
+          checksum-policy: required
+      - id: version
+        name: 태그와 Chart 버전 일치 확인
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
+            echo '태그는 v1.2.3 또는 v1.2.3-alpha.1 형태여야 합니다.' >&2
+            exit 1
+          fi
+          version="${RELEASE_TAG#v}"
+          chart_version=$(helm show chart deploy/helm/kubecompass-agent | awk '$1 == "version:" {print $2}')
+          app_version=$(helm show chart deploy/helm/kubecompass-agent | awk '$1 == "appVersion:" {gsub(/\"/, "", $2); print $2}')
+          image_repo=$(helm show values deploy/helm/kubecompass-agent | awk '$1 == "repository:" {print $2; exit}')
+          image_tag=$(helm show values deploy/helm/kubecompass-agent | awk '$1 == "tag:" {gsub(/\"/, "", $2); print $2; exit}')
+          owner="${REPOSITORY_OWNER,,}"
+          test "$version" = "$chart_version"
+          test "$version" = "$app_version"
+          test "$version" = "$image_tag"
+          test "$image_repo" = "ghcr.io/$owner/kubecompass-agent"
+          printf 'version=%s\nowner=%s\n' "$version" "$owner" >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: 릴리스 전체 검증
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  publish:
+    name: 이미지와 Chart 게시
+    needs: [validate, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: AMD64와 ARM64 Agent 이미지 게시
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: services/api
+          file: services/api/Dockerfile.agent
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/${{ needs.validate.outputs.owner }}/kubecompass-agent:${{ needs.validate.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.validate.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - uses: azure/setup-helm@0697c8e2d5a705b86834a17ed8d5d2a996d3a464 # v5
+        with:
+          version: v4.3.0
+          checksum-policy: required
+      - name: Helm Chart 게시
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+          RELEASE_OWNER: ${{ needs.validate.outputs.owner }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io --username "$GHCR_USER" --password-stdin
+          helm package deploy/helm/kubecompass-agent --destination "$RUNNER_TEMP"
+          helm push "$RUNNER_TEMP/kubecompass-agent-$RELEASE_VERSION.tgz" "oci://ghcr.io/$RELEASE_OWNER/charts"

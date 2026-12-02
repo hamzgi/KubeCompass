@@ -19,7 +19,7 @@ Agent 자격 증명은 소유자만 접근할 수 있는 영속 파일에 저장
 Chart 경로는 `deploy/helm/kubecompass-agent`입니다. 다음이 준비되어야 합니다.
 
 - Kubernetes 클러스터에서 접근 가능한 **인증서가 정상 검증되는 HTTPS 중앙 API 주소**. Pod 안의 `127.0.0.1`은 사용자 PC가 아니라 Pod 자신입니다. 현재 PC의 `127.0.0.1:8080` API를 그대로 넣으면 연결되지 않습니다.
-- 클러스터에서 내려받을 수 있는 Agent 이미지. 아직 이미지·Chart는 GHCR에 게시되지 않았습니다. 로컬 테스트 이미지는 `services/api`에서 `docker build -f Dockerfile.agent -t kubecompass-agent:dev .`로 만들고, Minikube라면 `minikube image load kubecompass-agent:dev`로 적재할 수 있습니다.
+- 클러스터에서 내려받을 수 있는 Agent 이미지. GHCR 릴리스와 설치 방법은 [Agent 릴리스 안내](agent-release.md)를 확인하세요. 로컬 테스트 이미지는 `services/api`에서 `docker build -f Dockerfile.agent -t kubecompass-agent:dev .`로 만들고, Minikube라면 `minikube image load kubecompass-agent:dev`로 적재할 수 있습니다.
 - 대상 Namespace의 기존 Kubernetes Secret. 키 이름은 `token`이며 값은 홈에서 발급한 일회용 등록 토큰입니다. 토큰 원문을 `--set`, Git, 채팅 또는 명령 기록에 넣지 마세요. 예를 들어 토큰을 별도의 비공개 파일로 준비한 뒤 `kubectl -n kubecompass-system create secret generic kubecompass-agent-registration --from-file=token=/비공개/토큰파일`을 사용할 수 있습니다. Secret은 Kubernetes 자체 보안 설정 및 RBAC으로 보호해야 합니다.
 - 동적 프로비저닝이 가능한 StorageClass 또는 미리 준비한 PVC. PVC에는 Agent 자격 증명이 저장되므로 보안과 백업 정책이 필요합니다.
 
@@ -52,7 +52,7 @@ kubectl -n kubecompass-system logs deployment/kubecompass-agent-kubecompass-agen
 
 Agent 로그에서 `collection denied by Kubernetes RBAC`가 보이면 설치된 ServiceAccount의 조회 권한을 확인합니다. 수집 실패 시 이전 결과는 유지되며, 수신 후 2분이 지난 결과는 대시보드에 오래된 결과로 표시됩니다. 서버 연결에 실패한다면 Pod에서 서버 주소에 접근할 수 있는지, 인증서의 호스트 이름과 CA가 맞는지 확인하세요. 최초 등록이 끝난 Agent는 같은 PVC의 자격 증명을 사용하므로 Pod 재시작 때 등록 토큰을 다시 발급할 필요가 없습니다. PVC가 사라진 경우에는 새 등록이 필요합니다.
 
-Chart는 전용 ServiceAccount에 Namespace, Pod, Service, ServiceAccount, NetworkPolicy, Ingress, Role, RoleBinding, ClusterRole, ClusterRoleBinding의 `list`만 부여합니다. Secret, 리소스 수정, `pods/exec` 권한은 없습니다. Secret 볼륨은 Kubernetes가 Pod에 주입합니다. 기존 설치를 갱신할 때는 수정된 이미지를 빌드하고 Chart를 업그레이드해야 합니다. 이미지 게시, 연결 가능한 TLS 중앙 서버, 인증서 교체·Agent 복구, 외부 공개 전 보안 검증은 아직 별도로 필요합니다.
+Chart는 전용 ServiceAccount에 Namespace, Pod, Service, ServiceAccount, NetworkPolicy, Ingress, Role, RoleBinding, ClusterRole, ClusterRoleBinding의 `list`만 부여합니다. Secret, 리소스 수정, `pods/exec` 권한은 없습니다. Secret 볼륨은 Kubernetes가 Pod에 주입합니다. 기존 설치를 갱신할 때는 해당 버전의 이미지와 Chart를 사용해야 합니다. 연결 가능한 TLS 중앙 서버, 인증서 교체·Agent 복구, 외부 공개 전 보안 검증은 아직 별도로 필요합니다.
 
 ## 검증 범위
 

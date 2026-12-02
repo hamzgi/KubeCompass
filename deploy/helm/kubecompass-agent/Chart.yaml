@@ -2,5 +2,7 @@ apiVersion: v2
 name: kubecompass-agent
 description: Read-only Kubernetes summary collector for KubeCompass
 type: application
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.1.0-alpha.1
+appVersion: "0.1.0-alpha.1"
+annotations:
+  org.opencontainers.image.source: https://github.com/hamzgi/KubeCompass

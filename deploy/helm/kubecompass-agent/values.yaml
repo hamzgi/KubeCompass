@@ -1,6 +1,6 @@
 image:
-  repository: kubecompass-agent
-  tag: dev
+  repository: ghcr.io/hamzgi/kubecompass-agent
+  tag: 0.1.0-alpha.1
   pullPolicy: IfNotPresent
 
 server:
