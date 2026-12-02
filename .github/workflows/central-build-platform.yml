@@ -1,0 +1,81 @@
+name: Build Central Platform
+
+on:
+  workflow_call:
+    inputs:
+      revision:
+        required: true
+        type: string
+      runner:
+        required: true
+        type: string
+      architecture:
+        required: true
+        type: string
+    outputs:
+      api_digest:
+        value: ${{ jobs.build.outputs.api_digest }}
+      web_digest:
+        value: ${{ jobs.build.outputs.web_digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api_digest: ${{ steps.api.outputs.digest }}
+      web_digest: ${{ steps.web.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - name: 이미지 이름 확인
+        id: image
+        shell: bash
+        env:
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+          REVISION: ${{ inputs.revision }}
+          ARCHITECTURE: ${{ inputs.architecture }}
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$ARCHITECTURE" == amd64 || "$ARCHITECTURE" == arm64 ]]
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          printf 'owner=%s\ntag=sha-%s-%s\n' "${REPOSITORY_OWNER,,}" "$REVISION" "$ARCHITECTURE" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: API 이미지 빌드 및 게시
+        id: api
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: services/api
+          file: services/api/Dockerfile.server
+          platforms: linux/${{ inputs.architecture }}
+          push: true
+          tags: ghcr.io/${{ steps.image.outputs.owner }}/kubecompass-central-api:${{ steps.image.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ inputs.revision }}
+      - name: 웹 이미지 빌드 및 게시
+        id: web
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: apps/web
+          file: apps/web/Dockerfile
+          platforms: linux/${{ inputs.architecture }}
+          push: true
+          tags: ghcr.io/${{ steps.image.outputs.owner }}/kubecompass-central-web:${{ steps.image.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ inputs.revision }}

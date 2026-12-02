@@ -1,0 +1,48 @@
+# Private deployment rehearsal using published images. This is not a production stack.
+services:
+  db:
+    image: postgres:17.6
+    environment:
+      POSTGRES_DB: kubecompass
+      POSTGRES_USER: kubecompass
+      POSTGRES_PASSWORD: ${KUBECOMPASS_DB_PASSWORD:?Set KUBECOMPASS_DB_PASSWORD}
+    volumes:
+      - central_images_test_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kubecompass -d kubecompass"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    image: ${KUBECOMPASS_API_IMAGE:?Set KUBECOMPASS_API_IMAGE}
+    entrypoint: ["/migrate"]
+    environment:
+      DATABASE_URL: ${KUBECOMPASS_DATABASE_URL:?Set KUBECOMPASS_DATABASE_URL}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    image: ${KUBECOMPASS_API_IMAGE:?Set KUBECOMPASS_API_IMAGE}
+    environment:
+      API_LISTEN_ADDRESS: 0.0.0.0:8080
+      GIN_MODE: release
+      DATABASE_URL: ${KUBECOMPASS_DATABASE_URL:?Set KUBECOMPASS_DATABASE_URL}
+      GITHUB_CLIENT_ID: ${KUBECOMPASS_GITHUB_CLIENT_ID:?Set KUBECOMPASS_GITHUB_CLIENT_ID}
+      GITHUB_CLIENT_SECRET: ${KUBECOMPASS_GITHUB_CLIENT_SECRET:?Set KUBECOMPASS_GITHUB_CLIENT_SECRET}
+      PUBLIC_BASE_URL: ${KUBECOMPASS_PUBLIC_BASE_URL:?Set KUBECOMPASS_PUBLIC_BASE_URL}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    image: ${KUBECOMPASS_WEB_IMAGE:?Set KUBECOMPASS_WEB_IMAGE}
+    ports:
+      - "127.0.0.1:${KUBECOMPASS_WEB_PORT:-13032}:3000"
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  central_images_test_db:

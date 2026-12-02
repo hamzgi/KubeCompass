@@ -1,0 +1,157 @@
+name: Publish Central Images
+
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: central-images-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  amd64:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    name: AMD64 이미지 게시
+    uses: ./.github/workflows/central-build-platform.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      revision: ${{ github.event.workflow_run.head_sha }}
+      runner: ubuntu-latest
+      architecture: amd64
+
+  arm64:
+    name: ARM64 이미지 게시
+    needs: amd64
+    uses: ./.github/workflows/central-build-platform.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      revision: ${{ github.event.workflow_run.head_sha }}
+      runner: ubuntu-24.04-arm
+      architecture: arm64
+
+  manifest:
+    name: 멀티 아키텍처 이미지 구성
+    needs: [amd64, arm64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: SHA 태그 생성 및 플랫폼 확인
+        shell: bash
+        env:
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+          REVISION: ${{ github.event.workflow_run.head_sha }}
+          API_AMD64: ${{ needs.amd64.outputs.api_digest }}
+          API_ARM64: ${{ needs.arm64.outputs.api_digest }}
+          WEB_AMD64: ${{ needs.amd64.outputs.web_digest }}
+          WEB_ARM64: ${{ needs.arm64.outputs.web_digest }}
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          for digest in "$API_AMD64" "$API_ARM64" "$WEB_AMD64" "$WEB_ARM64"; do
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          done
+          owner="${REPOSITORY_OWNER,,}"
+          for component in api web; do
+            image="ghcr.io/$owner/kubecompass-central-$component"
+            if [[ "$component" == api ]]; then
+              amd64="$API_AMD64"; arm64="$API_ARM64"
+            else
+              amd64="$WEB_AMD64"; arm64="$WEB_ARM64"
+            fi
+            docker buildx imagetools create -t "$image:sha-$REVISION" "$image@$amd64" "$image@$arm64"
+            docker buildx imagetools inspect "$image:sha-$REVISION" --raw |
+              jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | (index("amd64") != null and index("arm64") != null)' > /dev/null
+            echo "게시 확인: $image:sha-$REVISION"
+          done
+
+  smoke:
+    name: 게시 이미지 연결 확인 (${{ matrix.arch }})
+    needs: manifest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    env:
+      KUBECOMPASS_DB_PASSWORD: ci-only-password
+      KUBECOMPASS_DATABASE_URL: postgres://kubecompass:ci-only-password@db:5432/kubecompass?sslmode=disable
+      KUBECOMPASS_GITHUB_CLIENT_ID: ci-only-client
+      KUBECOMPASS_GITHUB_CLIENT_SECRET: ci-only-secret
+      KUBECOMPASS_PUBLIC_BASE_URL: http://localhost:13032
+      COMPOSE_PROJECT_NAME: kc-ci-published
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 이미지 주소 설정
+        shell: bash
+        env:
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+          REVISION: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          owner="${REPOSITORY_OWNER,,}"
+          printf 'KUBECOMPASS_API_IMAGE=ghcr.io/%s/kubecompass-central-api:sha-%s\n' "$owner" "$REVISION" >> "$GITHUB_ENV"
+          printf 'KUBECOMPASS_WEB_IMAGE=ghcr.io/%s/kubecompass-central-web:sha-%s\n' "$owner" "$REVISION" >> "$GITHUB_ENV"
+      - name: 게시된 이미지로 실행
+        run: |
+          docker compose -f compose.central-images-local.yaml pull
+          docker compose -f compose.central-images-local.yaml up -d
+      - name: 플랫폼과 웹·API 연결 확인
+        shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          for image in "$KUBECOMPASS_API_IMAGE" "$KUBECOMPASS_WEB_IMAGE"; do
+            test "$(docker image inspect "$image" --format '{{.Architecture}}')" = "$EXPECTED_ARCH"
+          done
+          base=http://127.0.0.1:13032
+          curl --retry 30 --retry-delay 1 --retry-all-errors --max-time 5 -fsS "$base/" -o /dev/null
+          curl -fsS "$base/api/auth/session" | grep -F '"enabled":true'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/workspaces")" = 401
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/summary")" = 404
+          for service in api db; do
+            container=$(docker compose -f compose.central-images-local.yaml ps -q "$service")
+            test "$(docker inspect --format '{{len .HostConfig.PortBindings}}' "$container")" = 0
+          done
+      - name: 테스트 환경 정리
+        if: always() && env.KUBECOMPASS_API_IMAGE != '' && env.KUBECOMPASS_WEB_IMAGE != ''
+        run: docker compose -f compose.central-images-local.yaml down --volumes
