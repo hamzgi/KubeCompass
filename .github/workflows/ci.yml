@@ -146,3 +146,43 @@ jobs:
           set -e
           test "$status" -ne 0
           printf '%s\n' "$output" | grep -F 'AGENT_API_URL must be'
+
+  central-container:
+    name: 중앙 서비스 컨테이너 연결 (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      KUBECOMPASS_DB_PASSWORD: ci-only-password
+      KUBECOMPASS_DATABASE_URL: postgres://kubecompass:ci-only-password@db:5432/kubecompass?sslmode=disable
+      KUBECOMPASS_GITHUB_CLIENT_ID: ci-only-client
+      KUBECOMPASS_GITHUB_CLIENT_SECRET: ci-only-secret
+      KUBECOMPASS_PUBLIC_BASE_URL: http://localhost:13031
+      COMPOSE_PROJECT_NAME: kc-ci-central
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: 컨테이너 빌드 및 데이터베이스 마이그레이션
+        run: docker compose -f compose.central-local.yaml up -d --build
+      - name: 웹·API 연결 및 접근 제한 확인
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=http://127.0.0.1:13031
+          curl --retry 30 --retry-delay 1 --retry-connrefused -fsS "$base/" -o /dev/null
+          curl -fsS "$base/api/auth/session" | grep -F '"enabled":true'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/workspaces")" = 401
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/summary")" = 404
+          for service in api db; do
+            container=$(docker compose -f compose.central-local.yaml ps -q "$service")
+            test "$(docker inspect --format '{{len .HostConfig.PortBindings}}' "$container")" = 0
+          done
+      - name: 테스트 환경 정리
+        if: always()
+        run: docker compose -f compose.central-local.yaml down --volumes
