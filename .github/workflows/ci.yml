@@ -95,3 +95,53 @@ jobs:
         run: |
           helm template test deploy/helm/kubecompass-agent > /dev/null
           helm template test deploy/helm/kubecompass-agent --set server.caConfigMap=test-ca --set registration.existingSecret=test-token > /dev/null
+
+  arm64:
+    name: ARM64 호환성 검사
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-test-password
+          POSTGRES_DB: kubecompass_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kubecompass_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: services/api/go.mod
+          cache-dependency-path: services/api/go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: ARM64에서 Go 및 PostgreSQL 연동 테스트
+        working-directory: services/api
+        env:
+          TEST_DATABASE_URL: postgres://postgres:ci-test-password@127.0.0.1:5432/kubecompass_test?sslmode=disable
+        run: go test -p 1 -count=1 ./...
+      - name: ARM64에서 웹 빌드
+        working-directory: apps/web
+        run: |
+          npm ci
+          npm run build
+      - name: ARM64 Agent 이미지 빌드 및 실행 확인
+        run: |
+          docker build -f services/api/Dockerfile.agent -t kubecompass-agent:arm-ci services/api
+          test "$(docker image inspect kubecompass-agent:arm-ci --format '{{.Architecture}}')" = arm64
+          set +e
+          output=$(docker run --rm kubecompass-agent:arm-ci 2>&1)
+          status=$?
+          set -e
+          test "$status" -ne 0
+          printf '%s\n' "$output" | grep -F 'AGENT_API_URL must be'
