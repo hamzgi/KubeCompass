@@ -2,7 +2,7 @@
 
 Agent 이미지와 Helm Chart는 별개의 OCI 패키지입니다. `Publish Agent` 워크플로는 `v`로 시작하는 버전 태그가 푸시되면 태그, Chart 버전, appVersion과 이미지 태그가 같은지 확인합니다. 이어서 전체 CI가 성공한 경우에만 linux/amd64와 linux/arm64용 Agent 이미지와 Chart를 GHCR에 게시합니다. `GITHUB_TOKEN`은 게시 작업에서만 패키지 쓰기 권한을 사용합니다.
 
-현재 첫 릴리스는 `0.1.0-alpha.1`로 준비되어 있습니다. 공개 패키지로 게시되었다면 다음 명령으로 Chart 내용을 확인할 수 있습니다. [OCI 레지스트리에서 Chart 설치하기](https://docs.helm.sh/docs/intro/quickstart/)
+첫 공개 릴리스는 `0.1.0-alpha.1`입니다. 로그인하지 않고 다음 명령으로 Chart 내용을 확인할 수 있습니다. [OCI 레지스트리에서 Chart 설치하기](https://docs.helm.sh/docs/intro/quickstart/)
 
 ```bash
 helm show chart oci://ghcr.io/hamzgi/charts/kubecompass-agent --version 0.1.0-alpha.1
@@ -27,3 +27,9 @@ helm upgrade --install kubecompass-agent oci://ghcr.io/hamzgi/charts/kubecompass
 3. GitHub Actions의 `Publish Agent`에서 전체 검증과 게시 결과를 확인하고, 비로그인 환경에서 Chart와 이미지가 내려받아지는지 확인합니다. 패키지 공개 여부는 각 GHCR 패키지 설정에서 확인합니다.
 
 버전은 재사용하지 않습니다. 이미지와 Chart 게시가 별도 단계이므로 중간 실패 시 Actions 로그와 GHCR에 이미 생성된 버전을 먼저 확인한 뒤 복구해야 합니다. 게시 성공은 사용자 클러스터에서의 설치 성공이나 중앙 서비스 운영 준비를 의미하지 않습니다.
+
+## 첫 릴리스 검증
+
+`0.1.0-alpha.1` 이미지와 Chart의 익명 다운로드를 확인했고 이미지에는 `linux/amd64`, `linux/arm64`가 포함됩니다. 공개 Chart와 이미지로 격리된 로컬 Minikube에 Agent를 설치하고, 별도 테스트 API·DB에 HTTPS로 등록 및 현황·맵·보안 점검 결과를 전송했습니다. Agent의 Pod 목록 조회 허용과 Secret 목록 조회 거부도 확인했습니다. 테스트 환경은 확인 후 삭제했습니다.
+
+첫 게시에서 새 Chart 패키지의 태그 처리에 실패하여 같은 릴리스의 실패 작업을 재실행해 복구했습니다. 이후 워크플로에는 일시적인 Chart 게시 실패에 대한 제한된 재시도를 추가했습니다. 이 검증은 Oracle Cloud 실제 배포나 외부 사용자 환경의 운영 검증을 대신하지 않습니다.

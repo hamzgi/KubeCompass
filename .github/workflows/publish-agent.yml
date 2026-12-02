@@ -100,4 +100,14 @@ jobs:
           set -euo pipefail
           printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io --username "$GHCR_USER" --password-stdin
           helm package deploy/helm/kubecompass-agent --destination "$RUNNER_TEMP"
-          helm push "$RUNNER_TEMP/kubecompass-agent-$RELEASE_VERSION.tgz" "oci://ghcr.io/$RELEASE_OWNER/charts"
+          # A newly created GHCR package may take time to become available for tagging.
+          for attempt in 1 2 3; do
+            if helm push "$RUNNER_TEMP/kubecompass-agent-$RELEASE_VERSION.tgz" "oci://ghcr.io/$RELEASE_OWNER/charts"; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo 'Chart 게시에 실패했습니다. GHCR 패키지 상태와 로그를 확인하세요.' >&2
+              exit 1
+            fi
+            sleep "$((attempt * 10))"
+          done
