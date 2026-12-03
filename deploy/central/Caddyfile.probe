@@ -1,0 +1,11 @@
+{
+	admin off
+}
+
+{$KUBECOMPASS_PROBE_DOMAIN} {
+	header {
+		X-Content-Type-Options nosniff
+		Cache-Control no-store
+	}
+	respond "KubeCompass HTTPS probe" 200
+}
