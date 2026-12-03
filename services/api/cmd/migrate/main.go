@@ -3,15 +3,19 @@ package main
 import (
 	"context"
 	"log"
-	"os"
 	"time"
 
+	"github.com/hamzgi/KubeCompass/services/api/internal/config"
 	"github.com/hamzgi/KubeCompass/services/api/internal/database"
 	"github.com/hamzgi/KubeCompass/services/api/migrations"
 )
 
 func main() {
-	db, err := database.Open(os.Getenv("DATABASE_URL"))
+	dsn, err := config.Secret("DATABASE_URL")
+	if err != nil {
+		log.Fatal(err)
+	}
+	db, err := database.Open(dsn)
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -1,0 +1,13 @@
+{
+	admin off
+	skip_install_trust
+}
+
+localhost {
+	tls internal
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	reverse_proxy web:3000
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/hamzgi/KubeCompass/services/api/internal/auth"
 	"github.com/hamzgi/KubeCompass/services/api/internal/cluster"
+	"github.com/hamzgi/KubeCompass/services/api/internal/config"
 	"github.com/hamzgi/KubeCompass/services/api/internal/database"
 )
 
@@ -22,7 +23,15 @@ func main() {
 	if listenAddress == "" {
 		listenAddress = "127.0.0.1:8080"
 	}
-	clientID, clientSecret, publicURL := os.Getenv("GITHUB_CLIENT_ID"), os.Getenv("GITHUB_CLIENT_SECRET"), os.Getenv("PUBLIC_BASE_URL")
+	clientID, publicURL := os.Getenv("GITHUB_CLIENT_ID"), os.Getenv("PUBLIC_BASE_URL")
+	clientSecret, err := config.Secret("GITHUB_CLIENT_SECRET")
+	if err != nil {
+		log.Fatal(err)
+	}
+	dsn, err := config.Secret("DATABASE_URL")
+	if err != nil {
+		log.Fatal(err)
+	}
 	if localEnabled {
 		host, _, err := net.SplitHostPort(listenAddress)
 		if err != nil || !isLoopback(host) {
@@ -43,7 +52,7 @@ func main() {
 	}
 	var databaseCheck func(context.Context) error
 	var authServer *auth.Server
-	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
+	if dsn != "" {
 		db, err := database.Open(dsn)
 		if err != nil {
 			log.Fatal(err)

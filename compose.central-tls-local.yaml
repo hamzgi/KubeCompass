@@ -1,0 +1,75 @@
+# HTTPS rehearsal only: loopback ports, local CA and disposable data.
+services:
+  db:
+    image: postgres:17.6
+    environment:
+      POSTGRES_DB: kubecompass
+      POSTGRES_USER: kubecompass
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - tls_test_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kubecompass -d kubecompass"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    image: ${KUBECOMPASS_API_IMAGE:?Set KUBECOMPASS_API_IMAGE}
+    entrypoint: ["/migrate"]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+    secrets:
+      - database_url
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    image: ${KUBECOMPASS_API_IMAGE:?Set KUBECOMPASS_API_IMAGE}
+    environment:
+      API_LISTEN_ADDRESS: 0.0.0.0:8080
+      GIN_MODE: release
+      DATABASE_URL_FILE: /run/secrets/database_url
+      GITHUB_CLIENT_ID: ${KUBECOMPASS_GITHUB_CLIENT_ID:?Set KUBECOMPASS_GITHUB_CLIENT_ID}
+      GITHUB_CLIENT_SECRET_FILE: /run/secrets/github_client_secret
+      PUBLIC_BASE_URL: https://localhost:18443
+    secrets:
+      - database_url
+      - github_client_secret
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    image: ${KUBECOMPASS_WEB_IMAGE:?Set KUBECOMPASS_WEB_IMAGE}
+    depends_on:
+      api:
+        condition: service_started
+
+  proxy:
+    image: caddy:2.10.2-alpine
+    ports:
+      - "127.0.0.1:18443:443"
+    volumes:
+      - ./deploy/central/Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - tls_test_caddy_data:/data
+      - tls_test_caddy_config:/config
+    depends_on:
+      web:
+        condition: service_started
+
+secrets:
+  db_password:
+    file: ${KUBECOMPASS_DB_PASSWORD_FILE:?Set KUBECOMPASS_DB_PASSWORD_FILE}
+  database_url:
+    file: ${KUBECOMPASS_DATABASE_URL_FILE:?Set KUBECOMPASS_DATABASE_URL_FILE}
+  github_client_secret:
+    file: ${KUBECOMPASS_GITHUB_CLIENT_SECRET_FILE:?Set KUBECOMPASS_GITHUB_CLIENT_SECRET_FILE}
+
+volumes:
+  tls_test_db:
+  tls_test_caddy_data:
+  tls_test_caddy_config:

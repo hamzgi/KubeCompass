@@ -33,3 +33,5 @@ curl -fsS http://127.0.0.1:13032/api/auth/session
 Docker를 `sudo`로 실행하는 서버에서는 위 환경 변수를 Docker 프로세스에도 전달해야 합니다. 응답에서 `enabled: true`, `authenticated: false`를 확인할 수 있습니다. 실제 OAuth 로그인이나 Agent 연결에 성공했다는 의미는 아닙니다. 기존 로컬 구성과 별도의 Compose 프로젝트 및 DB 볼륨을 사용합니다. 테스트를 끝내려면 같은 환경에서 `docker compose -p kubecompass-central-images-test -f compose.central-images-local.yaml down`을 실행합니다. DB 볼륨은 남습니다.
 
 EC2에서 실행하려면 서버에 해당 커밋의 Compose 파일이 있어야 합니다. 이미지 게시 성공과 EC2에서의 이미지 다운로드·구동은 별개이므로 각각 확인합니다. 다음 운영 단계에는 인증 없는 로컬 API 비활성화, HTTPS, OAuth 콜백, 백업·복구와 사용자 간 데이터 격리 검증이 필요합니다.
+
+HTTPS 프록시 및 파일 기반 Secret의 서버 내부 검증은 [별도 안내](central-https-rehearsal.md)를 참고하세요.

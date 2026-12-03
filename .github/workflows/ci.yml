@@ -183,6 +183,11 @@ jobs:
             container=$(docker compose -f compose.central-local.yaml ps -q "$service")
             test "$(docker inspect --format '{{len .HostConfig.PortBindings}}' "$container")" = 0
           done
+      - name: 로컬 HTTPS 및 비밀 파일 연결 확인
+        env:
+          KUBECOMPASS_API_IMAGE: kubecompass-central-api:local
+          KUBECOMPASS_WEB_IMAGE: kc-ci-central-web:latest
+        run: bash scripts/test-central-tls.sh
       - name: 테스트 환경 정리
         if: always()
         run: docker compose -f compose.central-local.yaml down --volumes
