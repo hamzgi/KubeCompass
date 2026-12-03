@@ -92,6 +92,7 @@ type AgentDocument<T> = { clusterName: string; agentRegistered: boolean; documen
 type AgentSummaryResponse = { clusterName: string; agentRegistered: boolean; summary: (ClusterSummary & { receivedAt: string }) | null; stale: boolean };
 type IssueFilter = "all" | SecurityIssue["severity"];
 type DashboardView = "home" | "cluster-map" | "security";
+type MapEdgeShape = "straight" | "default";
 
 const securityPenaltyBySeverity: Record<SecurityIssue["severity"], number> = {
   critical: 30,
@@ -496,6 +497,7 @@ export default function Home() {
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [issueFilter, setIssueFilter] = useState<IssueFilter>("all");
   const [selectedMapNamespace, setSelectedMapNamespace] = useState("all");
+  const [mapEdgeShape, setMapEdgeShape] = useState<MapEdgeShape>("straight");
   const [mapNodePositions, setMapNodePositions] = useState<
     Record<string, { x: number; y: number }>
   >({});
@@ -819,6 +821,7 @@ export default function Home() {
         ...Object.values(resourcesByKind).map((resources) => resources.length),
       );
       const rowHeight = Math.max(250, rowItemCount * 140 + 126);
+      // Namespace 배경, 간선, 리소스 카드 순서로 겹치게 합니다.
       namespaceAreas.push({
         id: `namespace-area:${namespaceNode.name}`,
         type: "namespaceArea",
@@ -827,10 +830,10 @@ export default function Home() {
         draggable: false,
         selectable: false,
         connectable: false,
+        zIndex: 0,
         style: {
-            width: 900,
+          width: 900,
           height: rowHeight,
-          zIndex: 0,
           pointerEvents: "none",
         },
       });
@@ -863,6 +866,7 @@ export default function Home() {
           data: { label: <TopologyNodeLabel node={node} /> },
           sourcePosition: Position.Right,
           targetPosition: Position.Left,
+          zIndex: 2,
           style: {
             width: 212,
             borderRadius: 2,
@@ -916,24 +920,21 @@ export default function Home() {
       .filter((edge) => edge.relationship !== "포함")
       .map((edge) => {
         const isTrafficEdge = edge.relationship === "트래픽 전달";
-        const color = isTrafficEdge ? "#326ce5" : "#607d8b";
+        const color = isTrafficEdge ? "#326ce5" : "#ea580c";
 
         return {
           id: edge.id,
           source: edge.source,
           target: edge.target,
-          type: "smoothstep",
-          label: isTrafficEdge ? "트래픽" : undefined,
-          animated: isTrafficEdge,
+          type: mapEdgeShape,
+          zIndex: 1,
           markerEnd: { type: MarkerType.ArrowClosed, color },
-          labelStyle: { fill: "#326ce5", fontSize: 11, fontWeight: 700 },
-          labelBgStyle: { fill: "#ffffff", fillOpacity: 0.96 },
           style: isTrafficEdge
             ? { stroke: color, strokeWidth: 2 }
             : { stroke: color, strokeWidth: 1.75, strokeDasharray: "6 5" },
         };
       });
-  }, [mapTopology]);
+  }, [mapEdgeShape, mapTopology]);
 
   const observedAt = formatObservedAt(summary?.observedAt);
   const mapCounts = useMemo(() => {
@@ -1307,11 +1308,11 @@ export default function Home() {
                 <p className="font-bold text-slate-900">관계 범례</p>
                 <p className="mt-3 flex items-center gap-2">
                   <span className="h-0 w-7 border-t-2 border-blue-600" />
-                  Service → Pod
+                  Service → Pod (선택자 일치)
                 </p>
                 <p className="mt-2 flex items-center gap-2">
                   <span className="h-0 w-7 border-t-2 border-dashed border-orange-500" />
-                  Pod → ServiceAccount
+                  Pod → ServiceAccount (계정 사용)
                 </p>
               </div>
             </aside>
@@ -1362,9 +1363,27 @@ export default function Home() {
                   </span>
                   <span className="ml-1">리소스 카드는 드래그해 배치를 바꾸고, 빈 공간은 드래그해 이동합니다.</span>
                 </div>
-                <span className="rounded border border-slate-200 bg-slate-50 px-2 py-1 uppercase tracking-wide text-slate-500">
-                  Resource relationship map
-                </span>
+                <div className="flex items-center gap-2" role="group" aria-label="간선 모양">
+                  <span className="text-slate-500">간선 모양</span>
+                  {([
+                    ["straight", "직선"],
+                    ["default", "곡선"],
+                  ] as const).map(([shape, label]) => (
+                    <button
+                      key={shape}
+                      type="button"
+                      aria-pressed={mapEdgeShape === shape}
+                      onClick={() => setMapEdgeShape(shape)}
+                      className={`rounded border px-3 py-1.5 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                        mapEdgeShape === shape
+                          ? "border-blue-600 bg-blue-600 text-white"
+                          : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="min-h-0 flex-1 overflow-hidden">
