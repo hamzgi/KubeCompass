@@ -16,6 +16,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import AuthControls from "./auth-controls";
 import ClusterRegistration from "./cluster-registration";
+import { filterByNamespace, issueNamespace, issueNamespaces } from "../lib/security-scope";
 
 type ClusterSummary = {
   namespaces: number;
@@ -180,7 +181,8 @@ function resourceLabel(issue: SecurityIssue) {
   const container = issue.resource.container
     ? ` · 컨테이너 ${issue.resource.container}`
     : "";
-  return `${issue.resource.namespace} / ${issue.resource.name}${container}`;
+  const prefix = issue.resource.namespace ? `${issue.resource.namespace} / ` : "";
+  return `${prefix}${issue.resource.name}${container}`;
 }
 
 function calculateSecurityPosture(issues: SecurityIssue[]): SecurityPosture {
@@ -502,7 +504,7 @@ export default function Home() {
     Record<string, { x: number; y: number }>
   >({});
   const [selectedSecurityNamespace, setSelectedSecurityNamespace] =
-    useState("all");
+    useState("");
   const [selectedIssueID, setSelectedIssueID] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [agentTarget, setAgentTarget] = useState<AgentTarget | null>(null);
@@ -664,19 +666,11 @@ export default function Home() {
     [securityReport],
   );
   const securityNamespaceNames = useMemo(
-    () =>
-      [...new Set(issues.map((issue) => issue.resource.namespace))].sort(
-        (left, right) => left.localeCompare(right),
-      ),
+    () => issueNamespaces(issues),
     [issues],
   );
   const securityScopeIssues = useMemo(
-    () =>
-      selectedSecurityNamespace === "all"
-        ? issues
-        : issues.filter(
-            (issue) => issue.resource.namespace === selectedSecurityNamespace,
-          ),
+    () => filterByNamespace(issues, selectedSecurityNamespace),
     [issues, selectedSecurityNamespace],
   );
   const filteredIssues = useMemo(
@@ -1490,7 +1484,7 @@ export default function Home() {
                     setSelectedIssueID(null);
                   }}
                 >
-                  <option value="all">전체 Namespace</option>
+                  <option value="">전체 Namespace</option>
                   {securityNamespaceNames.map((namespace) => (
                     <option key={namespace} value={namespace}>
                       {namespace}
@@ -1639,7 +1633,7 @@ export default function Home() {
                               {issue.title}
                             </p>
                             <p className="mt-1 text-xs font-medium text-slate-600">
-                              {issue.resource.kind} · {issue.resource.namespace} / {issue.resource.name}
+                              {issue.resource.kind} · {issue.resource.kind === "Namespace" ? issue.resource.name : `${issue.resource.namespace || "클러스터 범위"} / ${issue.resource.name}`}
                             </p>
                             <p className="mt-2 text-xs leading-5 text-slate-500">
                               {issue.summary}
@@ -1683,7 +1677,7 @@ export default function Home() {
                           {selectedIssue.resource.kind} · {selectedIssue.resource.name}
                         </p>
                         <p className="mt-1 text-xs text-slate-500">
-                          Namespace: {selectedIssue.resource.namespace}
+                          Namespace: {issueNamespace(selectedIssue) || "클러스터 범위"}
                         </p>
                       </div>
                       <div className="rounded-lg bg-slate-50 p-3">

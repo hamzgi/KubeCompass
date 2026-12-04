@@ -88,6 +88,7 @@ jobs:
       - name: 웹 의존성 보안 검사
         run: npm audit --audit-level=high
       - run: npm run lint
+      - run: npm test
       - run: npx next typegen
       - run: npx tsc --noEmit --incremental false
       - run: npm run build
