@@ -86,18 +86,24 @@ func newRouter(client *cluster.Client, clientErr error, databaseCheck func(conte
 	}
 	// OAuth callback query parameters contain a short-lived authorization code.
 	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipPaths: []string{"/api/auth/github/callback"}}), gin.Recovery())
-	router.Use(cors.New(cors.Config{
-		AllowOrigins: []string{
-			"http://localhost:3000",
-			"http://127.0.0.1:3000",
-			"http://localhost:3001",
-			"http://127.0.0.1:3001",
-		},
-		AllowMethods:     []string{http.MethodGet},
-		AllowHeaders:     []string{"Content-Type"},
-		AllowCredentials: false,
-		MaxAge:           12 * time.Hour,
-	}))
+	// Only the local cluster API is accessed directly by a separate browser origin.
+	// Central requests go through the same-origin web proxy; adding a CORS
+	// allowlist here would reject the public origin before the auth handlers can
+	// enforce their own exact Origin checks for state-changing requests.
+	if localEnabled {
+		router.Use(cors.New(cors.Config{
+			AllowOrigins: []string{
+				"http://localhost:3000",
+				"http://127.0.0.1:3000",
+				"http://localhost:3001",
+				"http://127.0.0.1:3001",
+			},
+			AllowMethods:     []string{http.MethodGet},
+			AllowHeaders:     []string{"Content-Type"},
+			AllowCredentials: false,
+			MaxAge:           12 * time.Hour,
+		}))
+	}
 	if authServer == nil {
 		router.GET("/api/auth/session", gin.WrapF(auth.Disabled))
 	} else {

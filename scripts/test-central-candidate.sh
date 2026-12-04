@@ -52,6 +52,7 @@ curl "${curl_opts[@]}" -fsS "$base/api/auth/session" | grep -F '"authenticated":
 test "$(curl "${curl_opts[@]}" -sS -o /dev/null -w '%{http_code}' "$base/api/v1/workspaces")" = 401
 test "$(curl "${curl_opts[@]}" -sS -o /dev/null -w '%{http_code}' "$base/api/v1/summary")" = 404
 test "$(curl "${curl_opts[@]}" -sS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://other.example' "$base/api/auth/logout")" = 403
+test "$(curl "${curl_opts[@]}" -sS -o /dev/null -w '%{http_code}' -X POST -H "Origin: $base" "$base/api/v1/workspaces/00000000-0000-0000-0000-000000000001/clusters/00000000-0000-0000-0000-000000000002/registration-token")" = 401
 test "$(curl "${curl_opts[@]}" -sS -o /dev/null -D "$tmp_dir/login.headers" -w '%{http_code}' "$base/api/auth/github")" = 302
 grep -i '^set-cookie: kubecompass_oauth_state=.*HttpOnly; Secure; SameSite=Lax' "$tmp_dir/login.headers" > /dev/null
 for service in api db; do
