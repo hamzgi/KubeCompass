@@ -27,6 +27,13 @@ jobs:
       - run: go test ./...
       - run: go vet ./...
 
+  backup:
+    name: 백업 실패 처리 검사
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: python3 scripts/test_backup_central_boto3.py
+
   postgres:
     name: PostgreSQL 연동 테스트
     runs-on: ubuntu-latest

@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily KubeCompass central database backup
+
+[Timer]
+OnCalendar=*-*-* 18:30:00 UTC
+Persistent=true
+Unit=kubecompass-backup.service
+
+[Install]
+WantedBy=timers.target

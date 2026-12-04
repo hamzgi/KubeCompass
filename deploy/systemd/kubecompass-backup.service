@@ -1,0 +1,13 @@
+[Unit]
+Description=KubeCompass central database backup
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+EnvironmentFile=/etc/kubecompass-central/backup.env
+ExecStart=/usr/bin/flock -n /run/lock/kubecompass-backup.lock /usr/bin/python3 /usr/local/lib/kubecompass/backup-central-boto3.py ${KUBECOMPASS_BACKUP_CONTAINER} ${KUBECOMPASS_BACKUP_BUCKET} ${KUBECOMPASS_BACKUP_SCRATCH}
+TimeoutStartSec=15min
