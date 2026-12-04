@@ -44,3 +44,5 @@ KUBECOMPASS_RECOVERY_DRILL=1 go test -count=1 -v -run '^TestRecoveryDrill$' ./in
 5. 별도 테스트 환경에서 접근 권한과 데이터 범위를 점검한 뒤 실제 GitHub OAuth 콜백, TLS·도메인, Agent 전송 및 대시보드 표시를 검증합니다. 서비스 전환과 원본 폐기는 복구 상태를 확인한 이후 별도로 결정합니다.
 
 현재는 실제 비밀값의 별도 백업 및 복원, 실제 OAuth·Helm Agent 재등록, 운영 전환 절차를 전체적으로 검증하지 않았습니다. 별도 안전 보관이 확인되기 전에는 EC2의 디스크나 비밀 파일을 유일한 복구 수단으로 간주합니다.
+
+비밀값의 공개키 암호화 백업 준비 및 복구 시험은 [비밀값 별도 백업](secret-backup.md)을 참고합니다.
