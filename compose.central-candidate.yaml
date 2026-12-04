@@ -1,0 +1,102 @@
+# Private-by-default deployment candidate. Do not expose until the checks in
+# docs/central-candidate.md are complete. Use a new, dedicated Compose project.
+services:
+  db:
+    image: postgres:17.6
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kubecompass
+      POSTGRES_USER: kubecompass_owner
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password
+    secrets:
+      - db_owner_password
+      - db_app_password
+    volumes:
+      - central_db:/var/lib/postgresql/data
+      - ./deploy/central/init-app-role.sql:/docker-entrypoint-initdb.d/01-app-role.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U kubecompass_owner -d kubecompass"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    image: ${KUBECOMPASS_API_IMAGE:?Set KUBECOMPASS_API_IMAGE}
+    entrypoint: ["/migrate"]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/db_owner_url
+    secrets:
+      - db_owner_url
+    depends_on:
+      db:
+        condition: service_healthy
+
+  grant:
+    image: postgres:17.6
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - 'export PGPASSWORD="$$(cat /run/secrets/db_owner_password)"; exec psql -h db -U kubecompass_owner -d kubecompass -v ON_ERROR_STOP=1 -f /grants.sql'
+    secrets:
+      - db_owner_password
+    volumes:
+      - ./deploy/central/app-grants.sql:/grants.sql:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  api:
+    image: ${KUBECOMPASS_API_IMAGE:?Set KUBECOMPASS_API_IMAGE}
+    restart: unless-stopped
+    environment:
+      API_LISTEN_ADDRESS: 0.0.0.0:8080
+      GIN_MODE: release
+      DATABASE_URL_FILE: /run/secrets/db_app_url
+      GITHUB_CLIENT_ID: ${KUBECOMPASS_GITHUB_CLIENT_ID:?Set KUBECOMPASS_GITHUB_CLIENT_ID}
+      GITHUB_CLIENT_SECRET_FILE: /run/secrets/github_client_secret
+      PUBLIC_BASE_URL: ${KUBECOMPASS_PUBLIC_BASE_URL:?Set KUBECOMPASS_PUBLIC_BASE_URL}
+    secrets:
+      - db_app_url
+      - github_client_secret
+    depends_on:
+      grant:
+        condition: service_completed_successfully
+
+  web:
+    image: ${KUBECOMPASS_WEB_IMAGE:?Set KUBECOMPASS_WEB_IMAGE}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+
+  proxy:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    environment:
+      KUBECOMPASS_DOMAIN: ${KUBECOMPASS_DOMAIN:?Set KUBECOMPASS_DOMAIN}
+    ports:
+      - "${KUBECOMPASS_BIND_ADDRESS:-127.0.0.1}:${KUBECOMPASS_HTTP_PORT:-18080}:80"
+      - "${KUBECOMPASS_BIND_ADDRESS:-127.0.0.1}:${KUBECOMPASS_HTTPS_PORT:-18443}:443"
+    volumes:
+      - ${KUBECOMPASS_CADDYFILE:-./deploy/central/Caddyfile.public}:/etc/caddy/Caddyfile:ro
+      - central_caddy_data:/data
+      - central_caddy_config:/config
+    depends_on:
+      web:
+        condition: service_started
+
+secrets:
+  db_owner_password:
+    file: ${KUBECOMPASS_DB_OWNER_PASSWORD_FILE:?Set KUBECOMPASS_DB_OWNER_PASSWORD_FILE}
+  db_app_password:
+    file: ${KUBECOMPASS_DB_APP_PASSWORD_FILE:?Set KUBECOMPASS_DB_APP_PASSWORD_FILE}
+  db_owner_url:
+    file: ${KUBECOMPASS_DB_OWNER_URL_FILE:?Set KUBECOMPASS_DB_OWNER_URL_FILE}
+  db_app_url:
+    file: ${KUBECOMPASS_DB_APP_URL_FILE:?Set KUBECOMPASS_DB_APP_URL_FILE}
+  github_client_secret:
+    file: ${KUBECOMPASS_GITHUB_CLIENT_SECRET_FILE:?Set KUBECOMPASS_GITHUB_CLIENT_SECRET_FILE}
+
+volumes:
+  central_db:
+  central_caddy_data:
+  central_caddy_config:

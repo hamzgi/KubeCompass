@@ -58,6 +58,17 @@ jobs:
           cache-dependency-path: services/api/go.sum
       - name: 마이그레이션 및 인증·클러스터 격리 테스트
         run: go test -p 1 -count=1 -v ./internal/database ./internal/auth
+      - name: 제한된 API DB 계정 검증
+        env:
+          DATABASE_URL: postgres://postgres:ci-test-password@127.0.0.1:5432/kubecompass_candidate_test?sslmode=disable
+          TEST_APP_DATABASE_URL: postgres://kubecompass_app:ci-app-password@127.0.0.1:5432/kubecompass_candidate_test?sslmode=disable
+          TEST_APP_DATABASE_DISPOSABLE: '1'
+        run: |
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE kubecompass_candidate_test'
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE kubecompass_app LOGIN PASSWORD 'ci-app-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS" -c 'REVOKE CREATE ON SCHEMA public FROM PUBLIC' -c 'GRANT USAGE ON SCHEMA public TO kubecompass_app'
+          go run ./cmd/migrate
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../deploy/central/app-grants.sql
+          go test ./internal/database -run '^TestRestrictedApplicationRole$' -count=1 -v
 
   web:
     name: 웹 검사와 빌드
