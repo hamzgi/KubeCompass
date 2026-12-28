@@ -61,4 +61,4 @@ Chart는 전용 ServiceAccount에 Namespace, Pod, Service, ServiceAccount, Netwo
 - 격리된 Minikube Namespace의 Helm Agent Pod에서 실제 Kubernetes 데이터를 수집하고, 사설 CA 검증을 사용하는 HTTPS를 통해 테스트용 API와 별도 PostgreSQL에 현황·맵·보안 점검을 저장했습니다. 로그인 사용자 조회와 비인증 접근 거부도 확인했습니다.
 - 일회용 등록 Secret을 제거하고 Pod를 재시작한 뒤에도 PVC에 저장된 자격 증명으로 세 결과를 다시 전송했습니다. Pod 목록은 허용하고 Secret 목록과 Pod 수정은 거부되는 것을 확인했습니다.
 
-테스트 서버와 DB는 사용자 운영 DB가 아니며 사용 후 임시 Namespace가 제거되었습니다. AWS에 배포된 HTTPS 중앙 서비스나 EKS/GKE와의 전체 흐름은 아직 검증하지 않았습니다.
+위 격리 테스트의 서버와 DB는 사용자 운영 DB가 아니며 사용 후 임시 Namespace가 제거되었습니다. 이후 AWS EC2의 단일 노드 K3s에 공개 Helm Chart를 설치하고 AWS HTTPS 중앙 서비스로 현황·맵·보안 점검 결과를 전송해 확인했습니다. 자세한 결과와 제한은 [AWS EC2 시연과 검증](aws-ec2-demo.md)을 참고하세요. VMware 멀티 노드와 EKS/GKE는 아직 실제 연동을 검증하지 않았습니다.

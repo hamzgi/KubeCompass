@@ -18,7 +18,7 @@ helm upgrade --install kubecompass-agent oci://ghcr.io/hamzgi/charts/kubecompass
   --set registration.existingSecret=kubecompass-agent-registration
 ```
 
-첫 설치는 토큰 발급 후 등록이 성공해야 하며, 이후에는 PVC의 Agent 자격 증명을 재사용합니다. 중앙 웹·API·DB는 Chart에 포함되어 있지 않고 현재 공개 배포되지 않았습니다. 클러스터의 Pod에서 접근 가능한 API가 없으면 설치만으로 서비스를 사용할 수 없습니다. 이미지·Chart는 알파 단계로 운영 환경에 사용하기 전 인증, TLS, 접근 통제, 데이터 보관과 백업을 별도로 검증해야 합니다.
+첫 설치는 토큰 발급 후 등록이 성공해야 하며, 이후에는 PVC의 Agent 자격 증명을 재사용합니다. 중앙 웹·API·DB는 Agent Chart에 포함되어 있지 않습니다. AWS에 배포한 중앙 서비스와 EC2 K3s Agent의 연결을 확인했으며 자세한 내용은 [AWS EC2 시연과 검증](aws-ec2-demo.md)에 있습니다. 클러스터의 Pod에서 접근 가능한 API가 없으면 설치만으로 서비스를 사용할 수 없습니다. 이미지·Chart는 알파 단계로 다중 사용자 접근 통제, 데이터 보관과 복구를 추가로 검증해야 합니다.
 
 ## 다음 버전 만들기
 

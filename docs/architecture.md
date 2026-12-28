@@ -1,6 +1,6 @@
-# 목표 아키텍처
+# 아키텍처
 
-현재 개발용 프로토타입은 GitHub 로그인, Workspace별 클러스터 등록, Agent의 읽기 전용 수집과 결과 조회를 지원합니다. 별도의 로컬 개발 모드에서는 Go API가 kubeconfig로 클러스터를 직접 읽습니다. 공개 중앙 서비스는 아직 배포되지 않았으며 남은 단계는 [서비스 전환 계획](service-roadmap.md)을 확인합니다.
+현재 개발용 프로토타입은 GitHub 로그인, Workspace별 클러스터 등록, Agent의 읽기 전용 수집과 결과 조회를 지원합니다. 별도의 로컬 개발 모드에서는 Go API가 kubeconfig로 클러스터를 직접 읽습니다. AWS EC2에 중앙 서비스를 배포했고, 별도 EC2의 K3s Agent가 보내는 결과를 HTTPS 대시보드에서 확인했습니다. 실제 구성과 검증 범위는 [AWS EC2 시연과 검증](aws-ec2-demo.md), 남은 단계는 [서비스 전환 계획](service-roadmap.md)을 확인합니다.
 
 ## MVP 흐름
 
